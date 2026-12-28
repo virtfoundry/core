@@ -17,7 +17,7 @@ Leaving Proxmox (or avoiding raw KubeVirt YAML)? Start with [Why VirtFoundry](ht
 ## Key features
 
 - **Multi-tenancy** — isolated namespaces per tenant
-- **Networking** — VPCs, private subnets, optional public IP pool, security groups (NetworkPolicy), L4 load balancers (VIP, listener, target group)
+- **Networking** — VPCs, private subnets, optional public IP pool, security groups (stored as NetworkPolicy; not enforced on VM networks yet), L4 load balancers (VIP, listener, target group)
 - **Compute** — KubeVirt VMs, templates, offerings, VM snapshots, noVNC console
 - **Storage** — PVC volumes; volume snapshots (CSI `VolumeSnapshot` required — not `local-path`)
 - **IAM** — users, roles, API keys (`vfd_live_...`)
