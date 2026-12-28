@@ -125,6 +125,40 @@ func (k *Kubernetes) ListVMs(tenantID string) []*platform.PlatformVM {
 	return out
 }
 
+func (k *Kubernetes) NetworkInUse(tenantID, networkID string) (bool, error) {
+	net, netNS, ok := k.findNamespacedByID(mapping.NetworkGVR, networkID)
+	if !ok {
+		return false, fmt.Errorf("network not found")
+	}
+	ns, ok := k.tenantNamespace(tenantID)
+	if !ok {
+		return false, fmt.Errorf("tenant namespace not found for %q", tenantID)
+	}
+	if ns != netNS {
+		return false, nil // networkRef has no namespace: only VMs next to the network can use it
+	}
+	list, err := k.dyn.Resource(mapping.InstanceGVR).Namespace(ns).List(k.ctx(), metav1.ListOptions{})
+	if err != nil {
+		return false, fmt.Errorf("list instances: %w", err)
+	}
+	for i := range list.Items {
+		if list.Items[i].GetDeletionTimestamp() != nil {
+			continue
+		}
+		nics, _, err := unstructured.NestedSlice(list.Items[i].Object, "spec", "nics")
+		if err != nil {
+			return false, fmt.Errorf("instance %s: %w", list.Items[i].GetName(), err)
+		}
+		for _, raw := range nics {
+			nic, _ := raw.(map[string]interface{})
+			if ref, _, _ := unstructured.NestedString(nic, "networkRef", "name"); ref == net.GetName() {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
 func (k *Kubernetes) DeleteVM(id string) error {
 	if obj, ns, ok := k.findNamespacedByID(mapping.InstanceGVR, id); ok {
 		return k.deleteNamespaced(mapping.InstanceGVR, ns, obj.GetName())

@@ -37,7 +37,11 @@ func (s *Service) DeleteVPC(ctx context.Context, tenantID, vpcID string) error {
 	}
 	nets := s.ListNetworksByVPC(tenantID, vpcID)
 	for _, net := range nets {
-		if s.isNetworkInUse(tenantID, net.ID) {
+		used, err := s.store.NetworkInUse(tenantID, net.ID)
+		if err != nil {
+			return err
+		}
+		if used {
 			return iaerrors.NewConflictError(fmt.Sprintf("cannot delete vpc: network %s is in use by a virtual machine", net.Name))
 		}
 	}
@@ -74,7 +78,11 @@ func (s *Service) DeleteNetwork(ctx context.Context, tenantID, networkID string)
 	if err := s.refuseProtectedDefaultNetwork(tenantID, net); err != nil {
 		return err
 	}
-	if s.isNetworkInUse(tenantID, networkID) {
+	used, err := s.store.NetworkInUse(tenantID, net.ID)
+	if err != nil {
+		return err
+	}
+	if used {
 		return iaerrors.NewConflictError("network is in use by a virtual machine")
 	}
 	if err := s.deleteNetworkResources(ctx, net); err != nil {
@@ -146,15 +154,4 @@ func (s *Service) deleteNetworkResources(ctx context.Context, net *platform.Netw
 		}
 	}
 	return s.store.DeleteNetwork(net.ID)
-}
-
-func (s *Service) isNetworkInUse(tenantID, networkID string) bool {
-	for _, vm := range s.store.ListVMs(tenantID) {
-		for _, nic := range vm.NICs {
-			if nic.NetworkID == networkID {
-				return true
-			}
-		}
-	}
-	return false
 }

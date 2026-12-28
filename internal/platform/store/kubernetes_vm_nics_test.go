@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"testing"
 
@@ -9,7 +10,9 @@ import (
 	"github.com/virtfoundry/core/internal/platform/store/mapping"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	kubefake "k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 )
 
 func TestVMNetworksAreReadBack(t *testing.T) {
@@ -102,5 +105,36 @@ func TestVMNetworksAreReadBack(t *testing.T) {
 	vm, err := mapping.InstanceFromUnstructured(two, tenant.ID, func(string) string { return "id" })
 	if err != nil || vm.NICs != nil {
 		t.Fatalf("NICs of a VM being deleted: %+v, %v", vm.NICs, err)
+	}
+}
+
+func TestNetworkInUse(t *testing.T) {
+	dyn := newTestDynamicClient()
+	assignUIDsOnCreate(dyn)
+	repo := &Kubernetes{dyn: dyn, clientset: kubefake.NewSimpleClientset()}
+	tenant := &platform.Tenant{Name: "Acme", Slug: "acme", State: "active"}
+	if err := repo.SaveTenant(tenant); err != nil {
+		t.Fatal(err)
+	}
+	used := &platform.Network{ID: "legacy-1", TenantID: tenant.ID, Name: "front", NetworkType: platform.NetworkTypeIsolated}
+	free := &platform.Network{TenantID: tenant.ID, Name: "back", NetworkType: platform.NetworkTypeIsolated}
+	for _, n := range []*platform.Network{used, free} {
+		if err := repo.SaveNetwork(n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := repo.SaveVM(&platform.PlatformVM{TenantID: tenant.ID, Name: "web", NICs: []platform.VMNic{{Name: "front", NetworkID: used.ID}}}); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]bool{used.ID: true, "legacy-1": true, free.ID: false} {
+		if got, err := repo.NetworkInUse(tenant.ID, id); err != nil || got != want {
+			t.Errorf("network %s: in use = %v, %v, want %v", id, got, err, want)
+		}
+	}
+	dyn.PrependReactor("list", "instances", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("etcdserver: request timed out")
+	})
+	if _, err := repo.NetworkInUse(tenant.ID, used.ID); err == nil {
+		t.Error("the VMs could not be read: want an error")
 	}
 }
