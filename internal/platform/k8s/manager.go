@@ -2,6 +2,7 @@ package k8s
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/virtfoundry/core/internal/platform/branding"
 	"k8s.io/client-go/dynamic"
@@ -46,6 +47,9 @@ func NewManager(opts Options) (*Manager, error) {
 	if err != nil {
 		return nil, fmt.Errorf("kubeconfig: %w", err)
 	}
+
+	// The VM SSH sync lists Endpoints every few seconds: log its deprecation once.
+	cfg.WarningHandler = rest.NewWarningWriter(os.Stderr, rest.WarningWriterOptions{Deduplicate: true})
 
 	cs, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
