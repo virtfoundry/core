@@ -8,7 +8,9 @@ import (
 	"github.com/virtfoundry/core/internal/auth"
 	"github.com/virtfoundry/core/internal/platform"
 	"github.com/virtfoundry/core/internal/platform/store"
+	"github.com/virtfoundry/core/internal/platform/store/mapping"
 	"github.com/virtfoundry/core/internal/service/shared"
+	"k8s.io/apimachinery/pkg/util/validation"
 )
 
 type CreateUserInput struct {
@@ -97,7 +99,7 @@ func (s *Service) UpdateUser(tenantID, userID, email, roleID, state string, tags
 			return nil, err
 		}
 		u.RoleID = role.ID
-		u.Role = legacyRoleFromSystemName(role.Name)
+		u.Role = legacyRole(role)
 	}
 	s.store.SaveUser(u)
 	return u, nil
@@ -120,6 +122,12 @@ func (s *Service) CreateRole(tenantID string, in CreateRoleInput, actor *auth.Ac
 	if name == "" {
 		return nil, fmt.Errorf("role name required")
 	}
+	if len(validation.IsDNS1123Label(name)) > 0 {
+		return nil, fmt.Errorf("invalid role name: use only lowercase letters, digits and '-', up to 63 characters")
+	}
+	if mapping.IsReservedRoleName(name) {
+		return nil, fmt.Errorf("invalid role name: %q is reserved", name)
+	}
 	if _, ok := s.store.GetRoleByName(tenantID, name); ok {
 		return nil, fmt.Errorf("role name already exists")
 	}
@@ -128,7 +136,7 @@ func (s *Service) CreateRole(tenantID string, in CreateRoleInput, actor *auth.Ac
 	}
 	r := &platform.RoleRecord{
 		ID: store.NewID(), TenantID: tenantID, Name: name,
-		Description: in.Description, Tags: shared.NormalizeTags(in.Tags), CreatedAt: store.Now(),
+		Description: in.Description, Permissions: in.Permissions, Tags: shared.NormalizeTags(in.Tags), CreatedAt: store.Now(),
 	}
 	s.store.SaveRole(r)
 	s.store.SetRolePermissions(r.ID, in.Permissions)
@@ -296,22 +304,23 @@ func (s *Service) resolveRoleForTenant(tenantID, roleID, roleName string, actor 
 		if err != nil {
 			return "", "", err
 		}
-		return r.ID, legacyRoleFromSystemName(r.Name), nil
+		return r.ID, legacyRole(r), nil
 	}
 	name := strings.TrimSpace(roleName)
 	if name == "" {
 		name = platform.SystemRoleTenantOperator
 	}
-	if r, ok := s.store.GetRoleByName("", name); ok {
-		if isPlatformRootRole(r) && !isRoot(actor) {
-			return "", "", fmt.Errorf("forbidden")
-		}
-		return r.ID, legacyRoleFromSystemName(r.Name), nil
+	r, ok := s.store.GetRoleByName("", name)
+	if !ok || !r.IsSystem {
+		r, ok = s.store.GetRoleByName(tenantID, name)
 	}
-	if r, ok := s.store.GetRoleByName(tenantID, name); ok {
-		return r.ID, platform.RoleUser, nil
+	if !ok {
+		return "", "", fmt.Errorf("role not found")
 	}
-	return "", "", fmt.Errorf("role not found")
+	if err := s.checkAssignable(r, actor); err != nil {
+		return "", "", err
+	}
+	return r.ID, legacyRole(r), nil
 }
 
 func (s *Service) roleForTenant(tenantID, roleID string, actor *auth.Actor) (*platform.RoleRecord, error) {
@@ -319,16 +328,27 @@ func (s *Service) roleForTenant(tenantID, roleID string, actor *auth.Actor) (*pl
 	if !ok {
 		return nil, fmt.Errorf("role not found")
 	}
-	if r.IsSystem {
-		if isPlatformRootRole(r) && !isRoot(actor) {
-			return nil, fmt.Errorf("forbidden")
-		}
-		return r, nil
-	}
-	if r.TenantID != tenantID {
+	if !r.IsSystem && r.TenantID != tenantID {
 		return nil, fmt.Errorf("role not found")
 	}
+	if err := s.checkAssignable(r, actor); err != nil {
+		return nil, err
+	}
 	return r, nil
+}
+
+// checkAssignable stops actors from handing out, or taking, a role that grants
+// more than they hold. A custom role may carry users:write and little else.
+func (s *Service) checkAssignable(r *platform.RoleRecord, actor *auth.Actor) error {
+	if actor == nil || (isPlatformRootRole(r) && !isRoot(actor)) {
+		return fmt.Errorf("forbidden")
+	}
+	for _, perm := range NewPermissionResolver(s.store).ForRole(r.ID) {
+		if !auth.HasPermission(actor.Permissions, perm) {
+			return fmt.Errorf("forbidden")
+		}
+	}
+	return nil
 }
 
 func isRoot(actor *auth.Actor) bool {
@@ -356,8 +376,11 @@ func validateTenantRolePermissions(perms []string, actor *auth.Actor) error {
 	return nil
 }
 
-func legacyRoleFromSystemName(name string) platform.Role {
-	switch name {
+func legacyRole(r *platform.RoleRecord) platform.Role {
+	if !r.IsSystem {
+		return platform.RoleUser
+	}
+	switch r.Name {
 	case platform.SystemRoleRoot:
 		return platform.RoleRoot
 	case platform.SystemRoleTenantAdmin:

@@ -12,6 +12,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning: [Se
 
 ### Fixed
 
+- Custom tenant roles work with the Kubernetes store. They were stored without permissions, could not be edited, deleted or assigned, and a user given one got read-only access instead. Custom roles created before have no permissions: set them again. Users that were given one have an empty role reference and keep read-only access: assign the role again.
+- A custom role grants exactly the permissions it lists. An empty or deleted role grants nothing; it used to fall back to read-only access.
+- Assigning a role requires holding every permission it grants, by ID, by name or by default. Before, `users:write` alone was enough to hand out `tenant.admin`. A refused IAM request answers 403 instead of 500.
+- Role names must have only lowercase letters, digits and `-` (up to 63 characters), and names that match a system role are refused. Other names answered 201 without storing the role.
 - With more than one API replica, a replica with an outdated tenant cache could return `400 tenant_id required for root` and remove the tenant link from the root user. A tenant missing from the cache is now reloaded, a user save keeps the existing tenant link when the tenant cannot be resolved, and a replica that loses the race to create a tenant uses the stored record.
 - With the Kubernetes store, VM reads no longer use the 20s in-process list cache, so a change made by the operator or another API replica shows on the next request. Catalog lookups now run once per distinct offering and template in a list.
 

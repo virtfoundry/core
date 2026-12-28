@@ -236,3 +236,65 @@ func TestRevokeAPIKeyRootCanCrossTenant(t *testing.T) {
 		t.Fatal("key should be revoked")
 	}
 }
+
+func TestCreateRoleRejectsUnsafeNames(t *testing.T) {
+	svc := New(store.NewMemory())
+	admin := &auth.Actor{Role: platform.RoleTenantAdmin, Permissions: auth.TenantAdminPermissions}
+	for _, name := range []string{
+		"platform-root", "platform.root", "tenant-admin", "tenant.admin", "tenant-operator", "tenant-viewer",
+		"platform-tenant-admin", "platform-tenant-operator", "platform-tenant-viewer", "a.b", "a_b", "VM Reader",
+	} {
+		if _, err := svc.CreateRole("t1", CreateRoleInput{Name: name, Permissions: []string{auth.PermVMsRead}}, admin); err == nil {
+			t.Errorf("role name %q was accepted", name)
+		}
+	}
+}
+
+func TestCustomRoleGrantsOnlyWhatItLists(t *testing.T) {
+	st := store.NewMemory()
+	if err := store.SeedIAM(st); err != nil {
+		t.Fatal(err)
+	}
+	svc := New(st)
+	admin := &auth.Actor{Role: platform.RoleTenantAdmin, Permissions: auth.TenantAdminPermissions}
+	role, err := svc.CreateRole("t1", CreateRoleInput{Name: "helper", Permissions: []string{auth.PermUsersWrite}}, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := svc.CreateUser("t1", CreateUserInput{Username: "ana", Password: "password", RoleID: role.ID}, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	perms := NewPermissionResolver(st)
+	if got := perms.ForUser(u); len(got) != 1 || got[0] != auth.PermUsersWrite {
+		t.Fatalf("permissions = %v", got)
+	}
+
+	// users:write alone must not lead to a stronger role.
+	helper := &auth.Actor{UserID: u.ID, Role: u.Role, Permissions: perms.ForUser(u)}
+	if _, err := svc.UpdateUser("t1", u.ID, "", store.SystemRoleIDTenantAdmin, "", nil, helper); err == nil {
+		t.Fatal("helper promoted itself to tenant admin by id")
+	}
+	if _, err := svc.CreateUser("t1", CreateUserInput{Username: "eve", Password: "password", RoleName: platform.SystemRoleTenantAdmin}, helper); err == nil {
+		t.Fatal("helper created a tenant admin by name")
+	}
+	if _, err := svc.CreateUser("t1", CreateUserInput{Username: "eve", Password: "password"}, helper); err == nil {
+		t.Fatal("helper created a tenant operator by default")
+	}
+	if _, err := svc.CreateUser("t1", CreateUserInput{Username: "bob", Password: "password", RoleID: role.ID}, helper); err != nil {
+		t.Fatalf("helper could not assign the role it holds: %v", err)
+	}
+
+	if _, err := svc.UpdateRole("t1", role.ID, "", []string{}, nil, admin); err != nil {
+		t.Fatal(err)
+	}
+	if got := perms.ForUser(u); len(got) != 0 {
+		t.Fatalf("empty role grants %v", got)
+	}
+	if err := svc.DeleteRole("t1", role.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := perms.ForUser(u); len(got) != 0 {
+		t.Fatalf("deleted role grants %v", got)
+	}
+}

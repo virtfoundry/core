@@ -46,27 +46,28 @@ func RoleToUnstructured(r *platform.RoleRecord, namespace string) *unstructured.
 	return obj
 }
 
-func RoleFromUnstructured(obj *unstructured.Unstructured) *platform.RoleRecord {
+// RoleFromUnstructured maps a Role CR. tenantID is the tenant that owns the
+// namespace of the CR, empty for the system namespace. A Role in a tenant
+// namespace is never a system role, whatever its spec or annotations say.
+func RoleFromUnstructured(obj *unstructured.Unstructured, tenantID string) *platform.RoleRecord {
 	r := &platform.RoleRecord{
 		ID:        obj.GetAnnotations()[AnnRoleID],
 		CreatedAt: obj.GetCreationTimestamp().Time,
 	}
-	if r.ID == "" {
+	if r.ID == "" || (tenantID != "" && RoleCRNameForID(r.ID) != "") {
 		r.ID = string(obj.GetUID())
 	}
 	desc, _, _ := unstructured.NestedString(obj.Object, "spec", "description")
 	isSystem, _, _ := unstructured.NestedBool(obj.Object, "spec", "isSystem")
 	perms, _, _ := unstructured.NestedStringSlice(obj.Object, "spec", "permissions")
 	r.Description = desc
-	r.IsSystem = isSystem
+	r.IsSystem = isSystem && tenantID == ""
+	r.TenantID = tenantID
 	r.Permissions = perms
 	if r.IsSystem {
 		r.Name = roleNameFromCR(obj.GetName())
 	} else {
 		r.Name = obj.GetName()
-	}
-	if !r.IsSystem {
-		r.TenantID = obj.GetNamespace()
 	}
 	if tagsRaw, found, err := unstructured.NestedSlice(obj.Object, "spec", "tags"); err == nil && found && len(tagsRaw) > 0 {
 		tags := make([]string, 0, len(tagsRaw))
@@ -85,6 +86,13 @@ func RoleFromUnstructured(obj *unstructured.Unstructured) *platform.RoleRecord {
 		}
 	}
 	return r
+}
+
+// IsReservedRoleName reports whether a role with this name would share its CR name
+// with a system role. Users reference roles by CR name, so tenants cannot use it.
+func IsReservedRoleName(name string) bool {
+	crName := RoleCRName(name)
+	return roleNameFromCR(crName) != crName
 }
 
 func roleNameFromCR(crName string) string {
