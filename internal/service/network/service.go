@@ -120,7 +120,9 @@ func (s *Service) CreateVPC(ctx context.Context, tenantID, name, vpcCIDR string,
 		ID: vpcID, TenantID: tenantID, Name: name, CIDR: vpcCIDR,
 		Namespace: tenantNS, State: "active", Tags: shared.NormalizeTags(tags), CreatedAt: store.Now(),
 	}
-	s.store.SaveVPC(vpc)
+	if err := s.store.SaveVPC(vpc); err != nil {
+		return nil, nil, err
+	}
 
 	defNet := &platform.Network{
 		ID: store.NewID(), TenantID: tenantID, VPCID: vpcID,
@@ -128,7 +130,10 @@ func (s *Service) CreateVPC(ctx context.Context, tenantID, name, vpcCIDR string,
 		NADNamespace: tenantNS, NADName: nadName,
 		State: "active", CreatedAt: store.Now(),
 	}
-	s.store.SaveNetwork(defNet)
+	if err := s.store.SaveNetwork(defNet); err != nil {
+		_ = s.store.DeleteVPC(vpc.ID) // free the name for a retry
+		return nil, nil, err
+	}
 	return vpc, defNet, nil
 }
 
@@ -207,10 +212,14 @@ func (s *Service) CreateSecurityGroup(ctx context.Context, tenantID, vpcID, name
 	if len(sg.Rules) == 0 {
 		sg.Rules = defaultSecurityGroupRules()
 	}
-	if err := s.k8s.ApplySecurityGroup(ctx, ns, sg); err != nil {
+	// Save first: the store sets the final ID, which names the policy and selects its VMs.
+	if err := s.store.SaveSG(sg); err != nil {
 		return nil, err
 	}
-	s.store.SaveSG(sg)
+	if err := s.k8s.ApplySecurityGroup(ctx, ns, sg); err != nil {
+		_ = s.store.DeleteSG(sg.ID) // free the name for a retry
+		return nil, err
+	}
 	return sg, nil
 }
 
@@ -231,7 +240,9 @@ func (s *Service) AddSGRules(ctx context.Context, tenantID, sgID string, rules [
 	if err := s.k8s.ApplySecurityGroup(ctx, ns, sg); err != nil {
 		return nil, err
 	}
-	s.store.SaveSG(sg)
+	if err := s.store.SaveSG(sg); err != nil {
+		return nil, err
+	}
 	return sg, nil
 }
 
@@ -290,7 +301,9 @@ func (s *Service) CreateNetwork(ctx context.Context, tenantID, vpcID, name, subn
 		NADNamespace: tenantNS, NADName: nadName,
 		State: "active", Tags: shared.NormalizeTags(tags), CreatedAt: store.Now(),
 	}
-	s.store.SaveNetwork(net)
+	if err := s.store.SaveNetwork(net); err != nil {
+		return nil, err
+	}
 	return net, nil
 }
 

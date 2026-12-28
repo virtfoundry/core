@@ -35,7 +35,11 @@ func (m *Manager) CreatePVC(ctx context.Context, namespace, name, storageClass s
 }
 
 func (m *Manager) DeletePVC(ctx context.Context, namespace, name string) error {
-	return m.Clientset.CoreV1().PersistentVolumeClaims(namespace).Delete(ctx, name, metav1.DeleteOptions{})
+	err := m.Clientset.CoreV1().PersistentVolumeClaims(namespace).Delete(ctx, name, metav1.DeleteOptions{})
+	if err != nil && !isNotFound(err) {
+		return err
+	}
+	return nil
 }
 
 func (m *Manager) ListPVCs(ctx context.Context, namespace string) (*corev1.PersistentVolumeClaimList, error) {

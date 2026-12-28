@@ -2,6 +2,7 @@ package tenant
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -40,23 +41,25 @@ func (s *Service) provision(ctx context.Context, name, slug string) (*platform.T
 			return nil, err
 		}
 		t.Namespace = res.Namespace
-		s.store.SaveTenant(t)
+		if err := s.store.SaveTenant(t); err != nil {
+			return nil, err
+		}
 		return t, nil
 	}
 	t.Namespace = platformk8s.TenantNamespace(slug)
-	s.store.SaveTenant(t) // the store rewrites t with the CR identity
-	// Re-read: if another replica created the CR first, t still holds a local ID.
-	saved, ok := s.store.GetTenantBySlug(slug)
-	if !ok {
-		return nil, fmt.Errorf("save tenant %s: record was not persisted", slug)
+	if err := s.store.SaveTenant(t); err != nil { // rewrites t with the CR identity
+		return nil, err
 	}
 	if err := s.k8s.WaitNamespace(ctx, t.Namespace, s.namespaceTimeout); err != nil {
 		return nil, fmt.Errorf("tenant %s: %w (is virtfoundry-operator running?)", slug, err)
 	}
-	return saved, nil
+	return t, nil
 }
 
-func (s *Service) CreateTenant(ctx context.Context, name, slug, adminPassword string) (*platform.Tenant, *platform.User, error) {
+// CreateTenant refuses a slug already in use. prepare (optional) fills the new
+// tenant before its admin exists, so the admin user marks a finished creation:
+// repeating a call that failed half way completes the tenant.
+func (s *Service) CreateTenant(ctx context.Context, name, slug, adminPassword string, prepare func(tenantID string) error) (*platform.Tenant, *platform.User, error) {
 	slug = shared.SanitizeSlug(slug)
 	if slug == "" {
 		return nil, nil, fmt.Errorf("invalid tenant slug")
@@ -64,22 +67,39 @@ func (s *Service) CreateTenant(ctx context.Context, name, slug, adminPassword st
 	if strings.TrimSpace(adminPassword) == "" {
 		return nil, nil, iaerrors.NewBadRequestError("admin password is required")
 	}
+	// Saving the admin over an existing user would replace that user's password.
+	adminName := slug + "-admin"
+	_, exists := s.store.GetTenantBySlug(slug)
+	_, hasAdmin := s.store.GetUserByUsername(adminName)
+	if exists && (hasAdmin || slug == branding.DefaultTenantSlug) {
+		return nil, nil, iaerrors.NewConflictError("tenant " + slug + " already exists")
+	}
+	if hasAdmin {
+		return nil, nil, iaerrors.NewConflictError("user " + adminName + " already exists")
+	}
 	hash, err := auth.HashPassword(adminPassword)
 	if err != nil {
 		return nil, nil, fmt.Errorf("hash admin password: %w", err)
 	}
 
-	tenant, err := s.provision(ctx, name, slug)
+	tenant, err := s.EnsureTenant(ctx, name, slug)
 	if err != nil {
 		return nil, nil, err
 	}
+	if prepare != nil {
+		if err := prepare(tenant.ID); err != nil {
+			return nil, nil, err
+		}
+	}
 
 	user := &platform.User{
-		ID: store.NewID(), Username: slug + "-admin",
+		ID: store.NewID(), Username: adminName,
 		Role: platform.RoleTenantAdmin, RoleID: store.SystemRoleIDTenantAdmin, TenantID: tenant.ID,
 		PasswordHash: hash, State: "active", CreatedAt: store.Now(),
 	}
-	s.store.SaveUser(user)
+	if err := s.store.SaveUser(user); err != nil {
+		return nil, nil, err
+	}
 	return tenant, user, nil
 }
 
@@ -91,7 +111,18 @@ func (s *Service) EnsureTenant(ctx context.Context, name, slug string) (*platfor
 	}
 	existing, ok := s.store.GetTenantBySlug(slug)
 	if !ok {
-		return s.provision(ctx, name, slug)
+		created, err := s.provision(ctx, name, slug)
+		if err == nil {
+			return created, nil
+		}
+		// Another replica may have created it in the meantime.
+		var iaErr *iaerrors.IaaSError
+		if !errors.As(err, &iaErr) || iaErr.Code != iaerrors.ErrCodeConflict {
+			return nil, err
+		}
+		if existing, ok = s.store.GetTenantBySlug(slug); !ok {
+			return nil, err
+		}
 	}
 	if s.operatorReconcile {
 		if err := s.k8s.WaitNamespace(ctx, existing.Namespace, s.namespaceTimeout); err != nil {
@@ -130,9 +161,10 @@ func (s *Service) DeleteTenant(ctx context.Context, id string) error {
 			return err
 		}
 	}
-	s.store.PurgeTenantData(id)
-	s.store.DeleteTenant(id)
-	return nil
+	if err := s.store.PurgeTenantData(id); err != nil {
+		return err
+	}
+	return s.store.DeleteTenant(id)
 }
 
 func (s *Service) Namespace(tenantID string) (string, error) {

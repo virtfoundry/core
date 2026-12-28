@@ -223,7 +223,9 @@ func (s *Service) DeployVM(ctx context.Context, tenantID string, in DeployVMInpu
 	_ = s.store.SaveVM(vm) // hypervisor path: VM already exists in KubeVirt
 	if in.DataVolumeID != "" {
 		if vol, ok := s.store.GetVolume(in.DataVolumeID); ok {
-			s.markVolumeAttached(vol, vm)
+			if err := s.markVolumeAttached(vol, vm); err != nil {
+				return nil, err
+			}
 		}
 	}
 	s.invalidateVMListCache(tenantID)
@@ -281,7 +283,9 @@ func (s *Service) UpdateVM(ctx context.Context, tenantID, name string, in Update
 		vm.Tags = *in.Tags
 	}
 	vm.UpdatedAt = store.Now()
-	_ = s.store.SaveVM(vm) // hypervisor path: VM already exists in KubeVirt
+	if err := s.store.SaveVM(vm); err != nil {
+		return nil, err
+	}
 	s.invalidateVMListCache(tenantID)
 	merged, _ := s.GetVM(ctx, tenantID, name)
 	if merged != nil {

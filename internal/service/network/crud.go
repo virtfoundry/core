@@ -21,7 +21,9 @@ func (s *Service) UpdateVPC(ctx context.Context, tenantID, vpcID, name string, t
 	if tags != nil {
 		vpc.Tags = shared.NormalizeTags(*tags)
 	}
-	s.store.SaveVPC(vpc)
+	if err := s.store.SaveVPC(vpc); err != nil {
+		return nil, err
+	}
 	return vpc, nil
 }
 
@@ -44,8 +46,7 @@ func (s *Service) DeleteVPC(ctx context.Context, tenantID, vpcID string) error {
 			return err
 		}
 	}
-	s.store.DeleteVPC(vpc.ID)
-	return nil
+	return s.store.DeleteVPC(vpc.ID)
 }
 
 func (s *Service) UpdateNetwork(ctx context.Context, tenantID, networkID, name string, tags *[]string) (*platform.Network, error) {
@@ -59,7 +60,9 @@ func (s *Service) UpdateNetwork(ctx context.Context, tenantID, networkID, name s
 	if tags != nil {
 		net.Tags = shared.NormalizeTags(*tags)
 	}
-	s.store.SaveNetwork(net)
+	if err := s.store.SaveNetwork(net); err != nil {
+		return nil, err
+	}
 	return net, nil
 }
 
@@ -77,8 +80,7 @@ func (s *Service) DeleteNetwork(ctx context.Context, tenantID, networkID string)
 	if err := s.deleteNetworkResources(ctx, net); err != nil {
 		return err
 	}
-	s.store.DeleteNetwork(networkID)
-	return nil
+	return s.store.DeleteNetwork(networkID)
 }
 
 func (s *Service) refuseProtectedDefaultNetwork(tenantID string, net *platform.Network) error {
@@ -116,7 +118,9 @@ func (s *Service) UpdateSecurityGroup(ctx context.Context, tenantID, sgID, name 
 	if err := s.k8s.ApplySecurityGroup(ctx, ns, sg); err != nil {
 		return nil, err
 	}
-	s.store.SaveSG(sg)
+	if err := s.store.SaveSG(sg); err != nil {
+		return nil, err
+	}
 	return sg, nil
 }
 
@@ -132,8 +136,7 @@ func (s *Service) DeleteSecurityGroup(ctx context.Context, tenantID, sgID string
 	if err := s.k8s.DeleteSecurityGroup(ctx, ns, sg.ID); err != nil {
 		return err
 	}
-	s.store.DeleteSG(sgID)
-	return nil
+	return s.store.DeleteSG(sgID)
 }
 
 func (s *Service) deleteNetworkResources(ctx context.Context, net *platform.Network) error {
@@ -142,8 +145,7 @@ func (s *Service) deleteNetworkResources(ctx context.Context, net *platform.Netw
 			return err
 		}
 	}
-	s.store.DeleteNetwork(net.ID)
-	return nil
+	return s.store.DeleteNetwork(net.ID)
 }
 
 func (s *Service) isNetworkInUse(tenantID, networkID string) bool {

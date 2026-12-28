@@ -7,8 +7,8 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
-func (k *Kubernetes) SaveServiceOffering(o *platform.ServiceOffering) {
-	k.saveClusterMapped(mapping.OfferingGVR, func() *unstructured.Unstructured {
+func (k *Kubernetes) SaveServiceOffering(o *platform.ServiceOffering) error {
+	return k.saveClusterMapped(mapping.OfferingGVR, func() *unstructured.Unstructured {
 		return mapping.OfferingToUnstructured(o)
 	}, func(saved *unstructured.Unstructured) {
 		*o = *mapping.OfferingFromUnstructured(saved)
@@ -46,10 +46,11 @@ func (k *Kubernetes) ListServiceOfferings(activeOnly bool) []*platform.ServiceOf
 	return out
 }
 
-func (k *Kubernetes) DeleteServiceOffering(id string) {
+func (k *Kubernetes) DeleteServiceOffering(id string) error {
 	if obj, ok := k.findClusterByID(mapping.OfferingGVR, id); ok {
-		k.deleteCluster(mapping.OfferingGVR, obj.GetName())
+		return k.deleteCluster(mapping.OfferingGVR, obj.GetName())
 	}
+	return nil
 }
 
 func (k *Kubernetes) templateNS(t *platform.VMTemplate) string {
@@ -62,9 +63,9 @@ func (k *Kubernetes) templateNS(t *platform.VMTemplate) string {
 	return mapping.SystemNamespace
 }
 
-func (k *Kubernetes) SaveVMTemplate(t *platform.VMTemplate) {
+func (k *Kubernetes) SaveVMTemplate(t *platform.VMTemplate) error {
 	ns := k.templateNS(t)
-	k.saveNamespacedMapped(mapping.TemplateGVR, ns, func() *unstructured.Unstructured {
+	return k.saveNamespacedMapped(mapping.TemplateGVR, ns, func() *unstructured.Unstructured {
 		return mapping.TemplateToUnstructured(t)
 	}, func(saved *unstructured.Unstructured) {
 		*t = *mapping.TemplateFromUnstructured(saved, t.TenantID)
@@ -115,8 +116,9 @@ func (k *Kubernetes) ListVMTemplatesForTenant(tenantID string, activeOnly bool) 
 	return out
 }
 
-func (k *Kubernetes) DeleteVMTemplate(id string) {
+func (k *Kubernetes) DeleteVMTemplate(id string) error {
 	if obj, ns, ok := k.findNamespacedByID(mapping.TemplateGVR, id); ok {
-		k.deleteNamespaced(mapping.TemplateGVR, ns, obj.GetName())
+		return k.deleteNamespaced(mapping.TemplateGVR, ns, obj.GetName())
 	}
+	return nil
 }

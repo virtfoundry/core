@@ -71,7 +71,9 @@ func (s *Service) EnsureDefaultTemplates(tenantID string) error {
 		t.State = "Active"
 		t.ImportState = "ready"
 		t.CreatedAt = now
-		s.store.SaveVMTemplate(&t)
+		if err := s.store.SaveVMTemplate(&t); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -160,7 +162,9 @@ func (s *Service) CreateVMTemplate(ctx context.Context, tenantID string, in Crea
 		} else {
 			t.ImportState = "importing"
 			t.State = "Inactive"
-			s.store.SaveVMTemplate(t)
+			if err := s.store.SaveVMTemplate(t); err != nil {
+				return nil, err
+			}
 			s.startISOImport(tenantID, t.ID, ns, t)
 			return t, nil
 		}
@@ -169,7 +173,9 @@ func (s *Service) CreateVMTemplate(ctx context.Context, tenantID string, in Crea
 		t.State = "Active"
 	}
 
-	s.store.SaveVMTemplate(t)
+	if err := s.store.SaveVMTemplate(t); err != nil {
+		return nil, err
+	}
 	return t, nil
 }
 
@@ -208,7 +214,9 @@ func (s *Service) UpdateVMTemplate(tenantID, id, displayName, description, image
 	if state != "" {
 		t.State = state
 	}
-	s.store.SaveVMTemplate(t)
+	if err := s.store.SaveVMTemplate(t); err != nil {
+		return nil, err
+	}
 	return t, nil
 }
 
@@ -217,8 +225,7 @@ func (s *Service) DeleteVMTemplate(tenantID, id string) error {
 	if !ok || t.TenantID != tenantID {
 		return fmt.Errorf("template not found")
 	}
-	s.store.DeleteVMTemplate(id)
-	return nil
+	return s.store.DeleteVMTemplate(id)
 }
 
 func (s *Service) resolveTemplate(tenantID, templateID string) (*platform.VMTemplate, error) {

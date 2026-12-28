@@ -51,13 +51,13 @@ func (k *Kubernetes) networkNamespace(n *platform.Network) string {
 	return mapping.SystemNamespace
 }
 
-func (k *Kubernetes) SaveVPC(v *platform.VPC) {
+func (k *Kubernetes) SaveVPC(v *platform.VPC) error {
 	ns, ok := k.tenantNamespace(v.TenantID)
 	if !ok {
-		return
+		return errTenantMissing(v.TenantID)
 	}
 	slug := k.tenantSlug(v.TenantID)
-	k.saveNamespacedMapped(mapping.VPCGVR, ns, func() *unstructured.Unstructured {
+	return k.saveNamespacedMapped(mapping.VPCGVR, ns, func() *unstructured.Unstructured {
 		return mapping.VPCToUnstructured(v, slug)
 	}, func(saved *unstructured.Unstructured) {
 		*v = *mapping.VPCFromUnstructured(saved, v.TenantID)
@@ -88,16 +88,17 @@ func (k *Kubernetes) ListVPCs(tenantID string) []*platform.VPC {
 	return out
 }
 
-func (k *Kubernetes) DeleteVPC(id string) {
+func (k *Kubernetes) DeleteVPC(id string) error {
 	if obj, ns, ok := k.findNamespacedByID(mapping.VPCGVR, id); ok {
-		k.deleteNamespaced(mapping.VPCGVR, ns, obj.GetName())
+		return k.deleteNamespaced(mapping.VPCGVR, ns, obj.GetName())
 	}
+	return nil
 }
 
-func (k *Kubernetes) SaveSG(sg *platform.SecurityGroup) {
+func (k *Kubernetes) SaveSG(sg *platform.SecurityGroup) error {
 	ns, ok := k.tenantNamespace(sg.TenantID)
 	if !ok {
-		return
+		return errTenantMissing(sg.TenantID)
 	}
 	vpcCR := k.resolveVPCCRName(sg.TenantID, sg.VPCID)
 	slug := k.tenantSlug(sg.TenantID)
@@ -108,7 +109,7 @@ func (k *Kubernetes) SaveSG(sg *platform.SecurityGroup) {
 			ns = foundNS
 		}
 	}
-	k.saveNamespacedMapped(mapping.SecurityGroupGVR, ns, func() *unstructured.Unstructured {
+	return k.saveNamespacedMapped(mapping.SecurityGroupGVR, ns, func() *unstructured.Unstructured {
 		obj := mapping.SGToUnstructured(sg, slug, vpcCR)
 		if existingName != "" {
 			obj.SetName(existingName)
@@ -144,10 +145,11 @@ func (k *Kubernetes) GetSG(id string) (*platform.SecurityGroup, bool) {
 	return mapping.SGFromUnstructured(obj, tenantID, k.vpcIDFromRef(tenantID, obj)), true
 }
 
-func (k *Kubernetes) DeleteSG(id string) {
+func (k *Kubernetes) DeleteSG(id string) error {
 	if obj, ns, ok := k.findNamespacedByID(mapping.SecurityGroupGVR, id); ok {
-		k.deleteNamespaced(mapping.SecurityGroupGVR, ns, obj.GetName())
+		return k.deleteNamespaced(mapping.SecurityGroupGVR, ns, obj.GetName())
 	}
+	return nil
 }
 
 func (k *Kubernetes) vpcIDFromRef(tenantID string, obj *unstructured.Unstructured) string {
@@ -163,7 +165,7 @@ func (k *Kubernetes) vpcIDFromRef(tenantID string, obj *unstructured.Unstructure
 	return ""
 }
 
-func (k *Kubernetes) SaveNetwork(n *platform.Network) {
+func (k *Kubernetes) SaveNetwork(n *platform.Network) error {
 	ns := k.networkNamespace(n)
 	if n.NetworkType != platform.NetworkTypeShared && n.TenantID != "" {
 		if tns, ok := k.tenantNamespace(n.TenantID); ok {
@@ -182,7 +184,7 @@ func (k *Kubernetes) SaveNetwork(n *platform.Network) {
 			ns = foundNS
 		}
 	}
-	k.saveNamespacedMapped(mapping.NetworkGVR, ns, func() *unstructured.Unstructured {
+	return k.saveNamespacedMapped(mapping.NetworkGVR, ns, func() *unstructured.Unstructured {
 		obj := mapping.NetworkToUnstructured(n, slug, vpcCR)
 		if existingName != "" {
 			obj.SetName(existingName)
@@ -254,10 +256,11 @@ func (k *Kubernetes) GetNetwork(id string) (*platform.Network, bool) {
 	return mapping.NetworkFromUnstructured(obj, tenantID, k.vpcIDFromRef(tenantID, obj)), true
 }
 
-func (k *Kubernetes) DeleteNetwork(id string) {
+func (k *Kubernetes) DeleteNetwork(id string) error {
 	if obj, ns, ok := k.findNamespacedByID(mapping.NetworkGVR, id); ok {
-		k.deleteNamespaced(mapping.NetworkGVR, ns, obj.GetName())
+		return k.deleteNamespaced(mapping.NetworkGVR, ns, obj.GetName())
 	}
+	return nil
 }
 
 func (k *Kubernetes) AllocateIPAddress(networkID string) (*platform.IPAddress, error) {

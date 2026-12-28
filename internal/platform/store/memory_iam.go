@@ -18,24 +18,26 @@ func (m *Memory) ListUsersByTenant(tenantID string) []*platform.User {
 	return out
 }
 
-func (m *Memory) DeleteUser(id string) {
+func (m *Memory) DeleteUser(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	u, ok := m.users[id]
 	if !ok {
-		return
+		return nil
 	}
 	delete(m.users, id)
 	delete(m.usersByName, u.Username)
+	return nil
 }
 
-func (m *Memory) SaveRole(r *platform.RoleRecord) {
+func (m *Memory) SaveRole(r *platform.RoleRecord) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.roles == nil {
 		m.roles = make(map[string]*platform.RoleRecord)
 	}
 	m.roles[r.ID] = r
+	return nil
 }
 
 func (m *Memory) GetRole(id string) (*platform.RoleRecord, bool) {
@@ -70,11 +72,12 @@ func (m *Memory) ListRoles(tenantID string) []*platform.RoleRecord {
 	return out
 }
 
-func (m *Memory) DeleteRole(id string) {
+func (m *Memory) DeleteRole(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.roles, id)
 	delete(m.rolePerms, id)
+	return nil
 }
 
 func (m *Memory) GetRolePermissions(roleID string) ([]string, bool) {
@@ -88,22 +91,24 @@ func (m *Memory) GetRolePermissions(roleID string) ([]string, bool) {
 	return out, true
 }
 
-func (m *Memory) SetRolePermissions(roleID string, perms []string) {
+func (m *Memory) SetRolePermissions(roleID string, perms []string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.rolePerms == nil {
 		m.rolePerms = make(map[string][]string)
 	}
 	m.rolePerms[roleID] = append([]string(nil), perms...)
+	return nil
 }
 
-func (m *Memory) SaveAPIKey(k *platform.APIKey) {
+func (m *Memory) SaveAPIKey(k *platform.APIKey) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.apiKeys == nil {
 		m.apiKeys = make(map[string]*platform.APIKey)
 	}
 	m.apiKeys[k.ID] = k
+	return nil
 }
 
 func (m *Memory) GetAPIKey(id string) (*platform.APIKey, bool) {
@@ -149,13 +154,14 @@ func (m *Memory) ListAPIKeysByTenant(tenantID string) []*platform.APIKey {
 	return out
 }
 
-func (m *Memory) DeleteAPIKey(id string) {
+func (m *Memory) DeleteAPIKey(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if k, ok := m.apiKeys[id]; ok {
 		now := time.Now().UTC()
 		k.RevokedAt = &now
 	}
+	return nil
 }
 
 func (m *Memory) TouchAPIKeyLastUsed(id string) {

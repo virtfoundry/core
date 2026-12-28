@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -296,5 +297,27 @@ func TestCustomRoleGrantsOnlyWhatItLists(t *testing.T) {
 	}
 	if got := perms.ForUser(u); len(got) != 0 {
 		t.Fatalf("deleted role grants %v", got)
+	}
+}
+
+type failingKeyStore struct{ *store.Memory }
+
+func (failingKeyStore) SaveAPIKey(*platform.APIKey) error { return errors.New("write refused") }
+func (failingKeyStore) DeleteAPIKey(string) error         { return errors.New("write refused") }
+
+func TestAPIKeyWriteErrorsReachTheCaller(t *testing.T) {
+	mem := store.NewMemory()
+	if err := errors.Join(
+		mem.SaveUser(&platform.User{ID: "u1", Username: "ana", TenantID: "t1"}),
+		mem.SaveAPIKey(&platform.APIKey{ID: "k1", UserID: "u1", TenantID: "t1"}),
+	); err != nil {
+		t.Fatal(err)
+	}
+	svc := New(failingKeyStore{mem})
+	if _, err := svc.CreateAPIKey("u1", "t1", CreateAPIKeyInput{Name: "ci"}, &auth.Actor{UserID: "u1"}); err == nil {
+		t.Error("CreateAPIKey returned a key that was not stored")
+	}
+	if err := svc.RevokeAPIKey("u1", "k1", "t1", false, false); err == nil {
+		t.Error("RevokeAPIKey reported success for a key that still exists")
 	}
 }

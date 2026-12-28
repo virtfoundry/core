@@ -45,7 +45,10 @@ func (s *Service) CreateVMSnapshot(ctx context.Context, tenantID, vmName, name s
 		ID: store.NewID(), TenantID: tenantID, VMID: vm.ID, VMName: vmName,
 		Name: snapName, Namespace: ns, Phase: "creating", Tags: shared.NormalizeTags(tags), CreatedAt: store.Now(),
 	}
-	s.store.SaveVMSnapshot(snap)
+	if err := s.store.SaveVMSnapshot(snap); err != nil {
+		_ = kv.DeleteVMSnapshot(ctx, snapName) // free the name for a retry
+		return nil, err
+	}
 	return snap, nil
 }
 
@@ -59,7 +62,9 @@ func (s *Service) UpdateVMSnapshot(ctx context.Context, tenantID, snapshotID str
 	if tags != nil {
 		snap.Tags = shared.NormalizeTags(*tags)
 	}
-	s.store.SaveVMSnapshot(snap)
+	if err := s.store.SaveVMSnapshot(snap); err != nil {
+		return nil, err
+	}
 	return snap, nil
 }
 
@@ -94,7 +99,7 @@ func (s *Service) ListVMSnapshots(ctx context.Context, tenantID string) ([]*plat
 			snap.VMName = info.VMName
 		}
 		snap.Phase = mapVMSnapshotPhase(info.Phase)
-		s.store.SaveVMSnapshot(snap)
+		_ = s.store.SaveVMSnapshot(snap) // refresh on read: the next list tries again
 		out = append(out, snap)
 	}
 	return out, nil
@@ -110,7 +115,9 @@ func (s *Service) DeleteVMSnapshot(ctx context.Context, tenantID, snapName strin
 	}
 	for _, snap := range s.store.ListVMSnapshots(tenantID) {
 		if snap.Name == snapName {
-			s.store.DeleteVMSnapshot(snap.ID)
+			if err := s.store.DeleteVMSnapshot(snap.ID); err != nil {
+				return err
+			}
 			break
 		}
 	}

@@ -106,16 +106,17 @@ func (k *Kubernetes) ListVMs(tenantID string) []*platform.PlatformVM {
 	return out
 }
 
-func (k *Kubernetes) DeleteVM(id string) {
+func (k *Kubernetes) DeleteVM(id string) error {
 	if obj, ns, ok := k.findNamespacedByID(mapping.InstanceGVR, id); ok {
-		k.deleteNamespaced(mapping.InstanceGVR, ns, obj.GetName())
+		return k.deleteNamespaced(mapping.InstanceGVR, ns, obj.GetName())
 	}
+	return nil
 }
 
-func (k *Kubernetes) SaveVolume(v *platform.Volume) {
+func (k *Kubernetes) SaveVolume(v *platform.Volume) error {
 	ns, ok := k.tenantNamespace(v.TenantID)
 	if !ok {
-		return
+		return errTenantMissing(v.TenantID)
 	}
 	instanceCR := ""
 	if v.VMID != "" {
@@ -125,7 +126,7 @@ func (k *Kubernetes) SaveVolume(v *platform.Volume) {
 	}
 	slug := k.tenantSlug(v.TenantID)
 	prior := *v
-	k.saveNamespacedMapped(mapping.DiskGVR, ns, func() *unstructured.Unstructured {
+	return k.saveNamespacedMapped(mapping.DiskGVR, ns, func() *unstructured.Unstructured {
 		return mapping.DiskToUnstructured(v, slug, instanceCR)
 	}, func(saved *unstructured.Unstructured) {
 		fromCR := mapping.DiskFromUnstructured(saved, v.TenantID)
@@ -189,23 +190,24 @@ func (k *Kubernetes) GetVolume(id string) (*platform.Volume, bool) {
 	return k.volumeFromDisk(obj, tenantID), true
 }
 
-func (k *Kubernetes) DeleteVolume(id string) {
+func (k *Kubernetes) DeleteVolume(id string) error {
 	if obj, ns, ok := k.findNamespacedByID(mapping.DiskGVR, id); ok {
-		k.deleteNamespaced(mapping.DiskGVR, ns, obj.GetName())
+		return k.deleteNamespaced(mapping.DiskGVR, ns, obj.GetName())
 	}
+	return nil
 }
 
-func (k *Kubernetes) SaveSnapshot(s *platform.Snapshot) {
+func (k *Kubernetes) SaveSnapshot(s *platform.Snapshot) error {
 	ns, ok := k.tenantNamespace(s.TenantID)
 	if !ok {
-		return
+		return errTenantMissing(s.TenantID)
 	}
 	diskCR := ""
 	if vol, ok := k.GetVolume(s.VolumeID); ok {
 		diskCR = mapping.DiskCRName(vol)
 	}
 	prior := *s
-	k.saveNamespacedMapped(mapping.DiskSnapshotGVR, ns, func() *unstructured.Unstructured {
+	return k.saveNamespacedMapped(mapping.DiskSnapshotGVR, ns, func() *unstructured.Unstructured {
 		return mapping.DiskSnapshotToUnstructured(s, diskCR)
 	}, func(saved *unstructured.Unstructured) {
 		fromCR := mapping.DiskSnapshotFromUnstructured(saved, s.TenantID, s.VolumeID)
@@ -236,17 +238,17 @@ func (k *Kubernetes) ListSnapshots(tenantID string) []*platform.Snapshot {
 	return out
 }
 
-func (k *Kubernetes) SaveVMSnapshot(s *platform.VMSnapshot) {
+func (k *Kubernetes) SaveVMSnapshot(s *platform.VMSnapshot) error {
 	ns, ok := k.tenantNamespace(s.TenantID)
 	if !ok {
-		return
+		return errTenantMissing(s.TenantID)
 	}
 	instanceCR := ""
 	if vm, ok := k.GetVM(s.VMID); ok {
 		instanceCR = mapping.InstanceCRName(vm)
 	}
 	prior := *s
-	k.saveNamespacedMapped(mapping.InstanceSnapshotGVR, ns, func() *unstructured.Unstructured {
+	return k.saveNamespacedMapped(mapping.InstanceSnapshotGVR, ns, func() *unstructured.Unstructured {
 		return mapping.InstanceSnapshotToUnstructured(s, instanceCR)
 	}, func(saved *unstructured.Unstructured) {
 		mapping.MergeVMSnapshot(s, &prior, mapping.InstanceSnapshotFromUnstructured(saved, s.TenantID, s.VMID))
@@ -279,20 +281,21 @@ func (k *Kubernetes) GetVMSnapshot(id string) (*platform.VMSnapshot, bool) {
 	return mapping.InstanceSnapshotFromUnstructured(obj, tenantID, k.vmIDFromInstanceRef(tenantID, obj)), true
 }
 
-func (k *Kubernetes) DeleteVMSnapshot(id string) {
+func (k *Kubernetes) DeleteVMSnapshot(id string) error {
 	if obj, ns, ok := k.findNamespacedByID(mapping.InstanceSnapshotGVR, id); ok {
-		k.deleteNamespaced(mapping.InstanceSnapshotGVR, ns, obj.GetName())
+		return k.deleteNamespaced(mapping.InstanceSnapshotGVR, ns, obj.GetName())
 	}
+	return nil
 }
 
-func (k *Kubernetes) SaveSSHKeyPair(key *platform.SSHKeyPair) {
+func (k *Kubernetes) SaveSSHKeyPair(key *platform.SSHKeyPair) error {
 	ns, ok := k.tenantNamespace(key.TenantID)
 	if !ok {
-		return
+		return errTenantMissing(key.TenantID)
 	}
 	slug := k.tenantSlug(key.TenantID)
 	prior := *key
-	k.saveNamespacedMapped(mapping.SSHKeyGVR, ns, func() *unstructured.Unstructured {
+	return k.saveNamespacedMapped(mapping.SSHKeyGVR, ns, func() *unstructured.Unstructured {
 		return mapping.SSHKeyToUnstructured(key, slug)
 	}, func(saved *unstructured.Unstructured) {
 		*key = *mapping.SSHKeyFromUnstructured(saved, key.TenantID)
@@ -326,10 +329,11 @@ func (k *Kubernetes) ListSSHKeyPairs(tenantID string) []*platform.SSHKeyPair {
 	return out
 }
 
-func (k *Kubernetes) DeleteSSHKeyPair(id string) {
+func (k *Kubernetes) DeleteSSHKeyPair(id string) error {
 	if obj, ns, ok := k.findNamespacedByID(mapping.SSHKeyGVR, id); ok {
-		k.deleteNamespaced(mapping.SSHKeyGVR, ns, obj.GetName())
+		return k.deleteNamespaced(mapping.SSHKeyGVR, ns, obj.GetName())
 	}
+	return nil
 }
 
 func (k *Kubernetes) volumeIDFromDiskRef(tenantID string, obj *unstructured.Unstructured) string {

@@ -1,6 +1,7 @@
 package store
 
 import (
+	iaerrors "github.com/virtfoundry/core/internal/pkg/errors"
 	"github.com/virtfoundry/core/internal/platform"
 	"github.com/virtfoundry/core/internal/platform/store/mapping"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -13,13 +14,13 @@ import (
 // Service and EndpointSlices. Listeners live in LoadBalancer.spec.listeners and
 // targets in TargetGroup.spec.targets, so every replica sees the same state.
 
-func (k *Kubernetes) SaveLoadBalancer(lb *platform.LoadBalancer) {
+func (k *Kubernetes) SaveLoadBalancer(lb *platform.LoadBalancer) error {
 	ns, ok := k.tenantNamespace(lb.TenantID)
 	if !ok {
-		return
+		return errTenantMissing(lb.TenantID)
 	}
 	slug := k.tenantSlug(lb.TenantID)
-	k.saveNamespacedMapped(mapping.LoadBalancerGVR, ns, func() *unstructured.Unstructured {
+	return k.saveNamespacedMapped(mapping.LoadBalancerGVR, ns, func() *unstructured.Unstructured {
 		return mapping.LBToUnstructured(lb, slug)
 	}, func(saved *unstructured.Unstructured) {
 		*lb = *mapping.LBFromUnstructured(saved, lb.TenantID)
@@ -50,19 +51,20 @@ func (k *Kubernetes) ListLoadBalancers(tenantID string) []*platform.LoadBalancer
 	return out
 }
 
-func (k *Kubernetes) DeleteLoadBalancer(id string) {
+func (k *Kubernetes) DeleteLoadBalancer(id string) error {
 	if obj, ns, ok := k.findNamespacedByID(mapping.LoadBalancerGVR, id); ok {
-		k.deleteNamespaced(mapping.LoadBalancerGVR, ns, obj.GetName())
+		return k.deleteNamespaced(mapping.LoadBalancerGVR, ns, obj.GetName())
 	}
+	return nil
 }
 
-func (k *Kubernetes) SaveTargetGroup(tg *platform.TargetGroup) {
+func (k *Kubernetes) SaveTargetGroup(tg *platform.TargetGroup) error {
 	ns, ok := k.tenantNamespace(tg.TenantID)
 	if !ok {
-		return
+		return errTenantMissing(tg.TenantID)
 	}
 	slug := k.tenantSlug(tg.TenantID)
-	k.saveNamespacedMapped(mapping.TargetGroupGVR, ns, func() *unstructured.Unstructured {
+	return k.saveNamespacedMapped(mapping.TargetGroupGVR, ns, func() *unstructured.Unstructured {
 		return mapping.TGToUnstructured(tg, slug)
 	}, func(saved *unstructured.Unstructured) {
 		*tg = *mapping.TGFromUnstructured(saved, tg.TenantID)
@@ -93,18 +95,19 @@ func (k *Kubernetes) ListTargetGroups(tenantID string) []*platform.TargetGroup {
 	return out
 }
 
-func (k *Kubernetes) DeleteTargetGroup(id string) {
+func (k *Kubernetes) DeleteTargetGroup(id string) error {
 	if obj, ns, ok := k.findNamespacedByID(mapping.TargetGroupGVR, id); ok {
-		k.deleteNamespaced(mapping.TargetGroupGVR, ns, obj.GetName())
+		return k.deleteNamespaced(mapping.TargetGroupGVR, ns, obj.GetName())
 	}
+	return nil
 }
 
-func (k *Kubernetes) SaveLBListener(l *platform.LBListener) {
+func (k *Kubernetes) SaveLBListener(l *platform.LBListener) error {
 	tgName, ok := k.crNameByID(mapping.TargetGroupGVR, l.TargetGroupID)
 	if !ok {
-		return
+		return iaerrors.NewNotFoundError("target group", l.TargetGroupID)
 	}
-	k.mutate(mapping.LoadBalancerGVR, l.LoadBalancerID, func(obj *unstructured.Unstructured) {
+	return k.mutate(mapping.LoadBalancerGVR, l.LoadBalancerID, func(obj *unstructured.Unstructured) {
 		entries := replaceEntry(mapping.LBListeners(obj), mapping.LBListenerEntry(l, tgName))
 		mapping.SetLBListeners(obj, entries)
 	})
@@ -129,21 +132,21 @@ func (k *Kubernetes) ListLBListeners(loadBalancerID string) []*platform.LBListen
 	return k.listenersOf(obj)
 }
 
-func (k *Kubernetes) DeleteLBListener(id string) {
+func (k *Kubernetes) DeleteLBListener(id string) error {
 	for _, obj := range k.listNamespacedAll(mapping.LoadBalancerGVR) {
 		for _, l := range k.listenersOf(&obj) {
 			if l.ID == id {
-				k.mutate(mapping.LoadBalancerGVR, l.LoadBalancerID, func(o *unstructured.Unstructured) {
+				return k.mutate(mapping.LoadBalancerGVR, l.LoadBalancerID, func(o *unstructured.Unstructured) {
 					mapping.SetLBListeners(o, removeEntry(mapping.LBListeners(o), id))
 				})
-				return
 			}
 		}
 	}
+	return nil
 }
 
-func (k *Kubernetes) SaveLBTarget(t *platform.LBTarget) {
-	k.mutate(mapping.TargetGroupGVR, t.TargetGroupID, func(obj *unstructured.Unstructured) {
+func (k *Kubernetes) SaveLBTarget(t *platform.LBTarget) error {
+	return k.mutate(mapping.TargetGroupGVR, t.TargetGroupID, func(obj *unstructured.Unstructured) {
 		mapping.SetTGTargets(obj, replaceEntry(mapping.TGTargets(obj), mapping.TGTargetEntry(t)))
 	})
 }
@@ -167,21 +170,21 @@ func (k *Kubernetes) ListLBTargets(targetGroupID string) []*platform.LBTarget {
 	return k.targetsOf(obj)
 }
 
-func (k *Kubernetes) DeleteLBTarget(id string) {
+func (k *Kubernetes) DeleteLBTarget(id string) error {
 	for _, obj := range k.listNamespacedAll(mapping.TargetGroupGVR) {
 		for _, t := range k.targetsOf(&obj) {
 			if t.ID == id {
-				k.mutate(mapping.TargetGroupGVR, t.TargetGroupID, func(o *unstructured.Unstructured) {
+				return k.mutate(mapping.TargetGroupGVR, t.TargetGroupID, func(o *unstructured.Unstructured) {
 					mapping.SetTGTargets(o, removeEntry(mapping.TGTargets(o), id))
 				})
-				return
 			}
 		}
 	}
+	return nil
 }
 
-func (k *Kubernetes) DeleteLBTargetsByTargetGroup(targetGroupID string) {
-	k.mutate(mapping.TargetGroupGVR, targetGroupID, func(obj *unstructured.Unstructured) {
+func (k *Kubernetes) DeleteLBTargetsByTargetGroup(targetGroupID string) error {
+	return k.mutate(mapping.TargetGroupGVR, targetGroupID, func(obj *unstructured.Unstructured) {
 		mapping.SetTGTargets(obj, nil)
 	})
 }
@@ -226,16 +229,16 @@ func (k *Kubernetes) crNameByID(gvr schema.GroupVersionResource, id string) (str
 
 // mutate re-reads the CR and applies fn on every conflict, so two API replicas
 // editing listeners or targets of the same parent do not lose each other's write.
-func (k *Kubernetes) mutate(gvr schema.GroupVersionResource, id string, fn func(*unstructured.Unstructured)) {
-	_ = retry.RetryOnConflict(retry.DefaultRetry, func() error {
+func (k *Kubernetes) mutate(gvr schema.GroupVersionResource, id string, fn func(*unstructured.Unstructured)) error {
+	return writeError(gvr.Resource, id, retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		obj, ns, ok := k.findNamespacedByID(gvr, id)
 		if !ok {
-			return nil
+			return iaerrors.NewNotFoundError(gvr.Resource, id)
 		}
 		fn(obj)
 		_, err := k.dyn.Resource(gvr).Namespace(ns).Update(k.ctx(), obj, metav1.UpdateOptions{})
 		return err
-	})
+	}))
 }
 
 func replaceEntry(list []map[string]interface{}, e map[string]interface{}) []map[string]interface{} {

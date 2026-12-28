@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log"
 
 	"github.com/virtfoundry/core/internal/auth"
 	"github.com/virtfoundry/core/internal/config"
@@ -76,7 +77,10 @@ func (s *PlatformService) BootstrapRootDefaultTenant(ctx context.Context) (*plat
 	if err != nil {
 		return nil, err
 	}
-	s.identity.LinkRootToTenant(tenant.ID)
+	if err := s.identity.LinkRootToTenant(tenant.ID); err != nil {
+		// Tried again on the next start; root can still pick a tenant by header.
+		log.Printf("[bootstrap] link root to tenant %s: %v", tenant.Slug, err)
+	}
 	return tenant, nil
 }
 
@@ -187,20 +191,15 @@ func (s *PlatformService) BootstrapContainerImageAllowlist(cfg config.ContainerI
 // --- tenant ---
 
 func (s *PlatformService) CreateTenant(ctx context.Context, name, slug, adminPassword string) (*platform.Tenant, *platform.User, error) {
-	tenant, user, err := s.tenant.CreateTenant(ctx, name, slug, adminPassword)
-	if err != nil {
-		return nil, nil, err
-	}
-	if _, err := s.network.EnsureDefaultSecurityGroup(ctx, tenant.ID); err != nil {
-		return nil, nil, err
-	}
-	if _, err := s.network.EnsureDefaultVPC(ctx, tenant.ID); err != nil {
-		return nil, nil, err
-	}
-	if err := s.compute.EnsureDefaultTemplates(tenant.ID); err != nil {
-		return nil, nil, err
-	}
-	return tenant, user, nil
+	return s.tenant.CreateTenant(ctx, name, slug, adminPassword, func(tenantID string) error {
+		if _, err := s.network.EnsureDefaultSecurityGroup(ctx, tenantID); err != nil {
+			return err
+		}
+		if _, err := s.network.EnsureDefaultVPC(ctx, tenantID); err != nil {
+			return err
+		}
+		return s.compute.EnsureDefaultTemplates(tenantID)
+	})
 }
 
 func (s *PlatformService) ListTenants() []*platform.Tenant {

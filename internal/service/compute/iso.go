@@ -111,7 +111,7 @@ func (s *Service) startISOImport(tenantID, templateID, ns string, tmpl *platform
 			return
 		}
 		t.ImportState = "importing"
-		s.store.SaveVMTemplate(t)
+		_ = s.store.SaveVMTemplate(t) // progress only; the store logs the failure
 
 		if err := s.validateISOImportURL(tmpl.Image); err != nil {
 			s.markISOImportFailed(templateID, err)
@@ -131,7 +131,10 @@ func (s *Service) startISOImport(tenantID, templateID, ns string, tmpl *platform
 			SizeGi: isoSize, Namespace: ns, PVCName: dvName,
 			State: "ready", CreatedAt: store.Now(),
 		}
-		s.store.SaveVolume(vol)
+		if err := s.store.SaveVolume(vol); err != nil {
+			s.markISOImportFailed(templateID, err)
+			return
+		}
 
 		t, ok = s.store.GetVMTemplate(templateID)
 		if !ok {
@@ -140,7 +143,9 @@ func (s *Service) startISOImport(tenantID, templateID, ns string, tmpl *platform
 		t.ISOVolumeID = vol.ID
 		t.ImportState = "ready"
 		t.State = "Active"
-		s.store.SaveVMTemplate(t)
+		if err := s.store.SaveVMTemplate(t); err != nil {
+			s.markISOImportFailed(templateID, err)
+		}
 	}()
 }
 
@@ -156,5 +161,5 @@ func (s *Service) markISOImportFailed(templateID string, err error) {
 	} else {
 		t.Description = strings.TrimSpace(t.Description + " — import failed: " + err.Error())
 	}
-	s.store.SaveVMTemplate(t)
+	_ = s.store.SaveVMTemplate(t) // background job: the store logs the failure
 }
