@@ -10,30 +10,13 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
-func (k *Kubernetes) SaveTenant(t *platform.Tenant) {
-	ctx := context.Background()
-	name := mapping.TenantCRName(t.Slug)
-	obj := mapping.TenantToUnstructured(t)
-
-	existing, err := k.dyn.Resource(mapping.TenantGVR).Get(ctx, name, metav1.GetOptions{})
-	if apierrors.IsNotFound(err) {
-		created, createErr := k.dyn.Resource(mapping.TenantGVR).Create(ctx, obj, metav1.CreateOptions{})
-		if createErr == nil {
-			*t = *mapping.TenantFromUnstructured(created)
-		}
-		k.invalidateTenantCache()
-		return
-	}
-	if err != nil {
-		return
-	}
-
-	obj.SetResourceVersion(existing.GetResourceVersion())
-	updated, updateErr := k.dyn.Resource(mapping.TenantGVR).Update(ctx, obj, metav1.UpdateOptions{})
-	if updateErr == nil {
-		*t = *mapping.TenantFromUnstructured(updated)
-	}
-	k.invalidateTenantCache()
+func (k *Kubernetes) SaveTenant(t *platform.Tenant) error {
+	defer k.invalidateTenantCache()
+	return k.saveClusterMapped(mapping.TenantGVR, func() *unstructured.Unstructured {
+		return mapping.TenantToUnstructured(t)
+	}, func(saved *unstructured.Unstructured) {
+		*t = *mapping.TenantFromUnstructured(saved)
+	})
 }
 
 func (k *Kubernetes) GetTenant(id string) (*platform.Tenant, bool) {
@@ -83,11 +66,11 @@ func (k *Kubernetes) ListTenants() []*platform.Tenant {
 	return out
 }
 
-func (k *Kubernetes) DeleteTenant(id string) {
+func (k *Kubernetes) DeleteTenant(id string) error {
 	t, ok := k.GetTenant(id)
 	if !ok {
-		return
+		return nil
 	}
-	_ = k.dyn.Resource(mapping.TenantGVR).Delete(context.Background(), mapping.TenantCRName(t.Slug), metav1.DeleteOptions{})
-	k.invalidateTenantCache()
+	defer k.invalidateTenantCache()
+	return k.deleteCluster(mapping.TenantGVR, mapping.TenantCRName(t.Slug))
 }

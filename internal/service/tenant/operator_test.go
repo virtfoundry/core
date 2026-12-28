@@ -21,7 +21,7 @@ func TestOperatorReconcileWritesNoClusterObjects(t *testing.T) {
 	svc := New(st, &platformk8s.Manager{Clientset: client})
 	svc.SetOperatorReconcile(true)
 
-	tenant, user, err := svc.CreateTenant(context.Background(), "Acme", "acme", "a-long-password")
+	tenant, user, err := svc.CreateTenant(context.Background(), "Acme", "acme", "a-long-password", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

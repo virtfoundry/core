@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/virtfoundry/core/internal/platform"
@@ -16,6 +17,7 @@ import (
 // password leaves CloudInitUserData empty so deploy must supply an SSH key
 // (or an explicit one-time password). See issue #97.
 func SeedCatalog(r Repository, defaultPassword string) error {
+	var errs []error
 	if len(r.ListServiceOfferings(false)) == 0 {
 		now := Now()
 		defaults := []platform.ServiceOffering{
@@ -24,7 +26,7 @@ func SeedCatalog(r Repository, defaultPassword string) error {
 			{ID: NewID(), Name: "large", DisplayName: "Large (4 vCPU, 8 GiB)", CPU: 4, MemoryMi: 8192, State: "Active", CreatedAt: now},
 		}
 		for i := range defaults {
-			r.SaveServiceOffering(&defaults[i])
+			errs = append(errs, r.SaveServiceOffering(&defaults[i]))
 		}
 	}
 	if len(r.ListVMTemplates(false)) == 0 {
@@ -34,39 +36,39 @@ func SeedCatalog(r Repository, defaultPassword string) error {
 			{ID: NewID(), Name: "ubuntu-2204", DisplayName: "Ubuntu 22.04", Image: "quay.io/containerdisks/ubuntu:22.04", OSType: "linux", SourceType: "container", Hypervisor: "KubeVirt", State: "Active", CreatedAt: now, CloudInitUserData: ubuntuDefaultUserData(defaultPassword)},
 		}
 		for i := range defaults {
-			r.SaveVMTemplate(&defaults[i])
+			errs = append(errs, r.SaveVMTemplate(&defaults[i]))
 		}
 	}
 
 	now := Now()
-	ensureOffering(r, platform.ServiceOffering{
+	errs = append(errs, ensureOffering(r, platform.ServiceOffering{
 		Name: "windows-large", DisplayName: "Windows Large (4 vCPU, 16 GiB)",
 		CPU: 4, MemoryMi: 16384, State: "Active", CreatedAt: now,
-	})
+	}))
 	// Dedicated offerings: Guaranteed QoS (request=limit=cores), no CPU overcommit.
-	ensureOffering(r, platform.ServiceOffering{
+	errs = append(errs, ensureOffering(r, platform.ServiceOffering{
 		Name: "small-dedicated", DisplayName: "Small Dedicated (1 vCPU, 1 GiB)",
 		CPU: 1, MemoryMi: 1024, DedicatedCPU: true, State: "Active", CreatedAt: now,
-	})
-	ensureOffering(r, platform.ServiceOffering{
+	}))
+	errs = append(errs, ensureOffering(r, platform.ServiceOffering{
 		Name: "medium-dedicated", DisplayName: "Medium Dedicated (2 vCPU, 4 GiB)",
 		CPU: 2, MemoryMi: 4096, DedicatedCPU: true, State: "Active", CreatedAt: now,
-	})
-	ensureOffering(r, platform.ServiceOffering{
+	}))
+	errs = append(errs, ensureOffering(r, platform.ServiceOffering{
 		Name: "large-dedicated", DisplayName: "Large Dedicated (4 vCPU, 8 GiB)",
 		CPU: 4, MemoryMi: 8192, DedicatedCPU: true, State: "Active", CreatedAt: now,
-	})
-	ensureTemplate(r, platform.VMTemplate{
+	}))
+	errs = append(errs, ensureTemplate(r, platform.VMTemplate{
 		Name: "windows-server-2022", DisplayName: "Windows Server 2022 Eval",
 		Image: "windows-server-2022-eval", OSType: "windows", SourceType: "iso", Hypervisor: "KubeVirt", State: "Active", CreatedAt: now,
-	})
+	}))
 	// VKS worker node image (image-factory). Pin by digest; bump when CI republishes.
-	ensureTemplate(r, platform.VMTemplate{
+	errs = append(errs, ensureTemplate(r, platform.VMTemplate{
 		Name: "ubuntu-node-1-36-5", DisplayName: "Ubuntu Node (K8s 1.36.5)",
 		Image: "ghcr.io/virtfoundry/node-ubuntu:1.36.5@sha256:0189707919212fe3a104d64fa31b88d1752c39eb94c3044bce1a3242da8a0c02",
 		OSType: "linux", SourceType: "container", Hypervisor: "KubeVirt", State: "Active", CreatedAt: now,
 		CloudInitUserData: ubuntuDefaultUserData(defaultPassword),
-	})
+	}))
 	// Strip the historical insecure default (password: ubuntu) from ubuntu-2204
 	// templates. Only re-seed password user-data when the operator explicitly
 	// configured VIRTFOUNDRY_VM_DEFAULT_PASSWORD / vm.default_password.
@@ -77,15 +79,15 @@ func SeedCatalog(r Repository, defaultPassword string) error {
 		ud := strings.TrimSpace(t.CloudInitUserData)
 		if isInsecureDefaultUbuntuUserData(ud) {
 			t.CloudInitUserData = ubuntuDefaultUserData(defaultPassword)
-			r.SaveVMTemplate(t)
+			errs = append(errs, r.SaveVMTemplate(t))
 			continue
 		}
 		if ud == "" && strings.TrimSpace(defaultPassword) != "" {
 			t.CloudInitUserData = ubuntuDefaultUserData(defaultPassword)
-			r.SaveVMTemplate(t)
+			errs = append(errs, r.SaveVMTemplate(t))
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // isInsecureDefaultUbuntuUserData detects the pre-#97 seed payload that baked
@@ -110,15 +112,14 @@ func ubuntuDefaultUserData(password string) string {
 	return out
 }
 
-func ensureOffering(r Repository, want platform.ServiceOffering) {
+func ensureOffering(r Repository, want platform.ServiceOffering) error {
 	for _, existing := range r.ListServiceOfferings(false) {
 		if existing.Name == want.Name {
 			want.ID = existing.ID
 			want.CreatedAt = existing.CreatedAt
 			want.ExternalUUID = existing.ExternalUUID
 			want.ImportSource = existing.ImportSource
-			r.SaveServiceOffering(&want)
-			return
+			return r.SaveServiceOffering(&want)
 		}
 	}
 	if want.ID == "" {
@@ -127,18 +128,17 @@ func ensureOffering(r Repository, want platform.ServiceOffering) {
 	if want.CreatedAt.IsZero() {
 		want.CreatedAt = Now()
 	}
-	r.SaveServiceOffering(&want)
+	return r.SaveServiceOffering(&want)
 }
 
-func ensureTemplate(r Repository, want platform.VMTemplate) {
+func ensureTemplate(r Repository, want platform.VMTemplate) error {
 	for _, existing := range r.ListVMTemplates(false) {
 		if existing.Name == want.Name {
 			want.ID = existing.ID
 			want.CreatedAt = existing.CreatedAt
 			want.ExternalUUID = existing.ExternalUUID
 			want.ImportSource = existing.ImportSource
-			r.SaveVMTemplate(&want)
-			return
+			return r.SaveVMTemplate(&want)
 		}
 	}
 	if want.ID == "" {
@@ -147,5 +147,5 @@ func ensureTemplate(r Repository, want platform.VMTemplate) {
 	if want.CreatedAt.IsZero() {
 		want.CreatedAt = Now()
 	}
-	r.SaveVMTemplate(&want)
+	return r.SaveVMTemplate(&want)
 }

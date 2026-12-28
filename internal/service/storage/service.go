@@ -45,7 +45,10 @@ func (s *Service) CreateVolume(ctx context.Context, tenantID, name string, sizeG
 		ID: store.NewID(), TenantID: tenantID, Name: name, SizeGi: sizeGi,
 		Namespace: ns, PVCName: pvcName, State: "ready", Tags: normalizeTags(tags), CreatedAt: store.Now(),
 	}
-	s.store.SaveVolume(vol)
+	if err := s.store.SaveVolume(vol); err != nil {
+		_ = s.k8s.DeletePVC(ctx, ns, pvcName) // free the name for a retry
+		return nil, err
+	}
 	return vol, nil
 }
 
@@ -59,7 +62,9 @@ func (s *Service) UpdateVolume(ctx context.Context, tenantID, volumeID string, t
 	if tags != nil {
 		vol.Tags = normalizeTags(*tags)
 	}
-	s.store.SaveVolume(vol)
+	if err := s.store.SaveVolume(vol); err != nil {
+		return nil, err
+	}
 	return vol, nil
 }
 
@@ -78,8 +83,7 @@ func (s *Service) DeleteVolume(ctx context.Context, tenantID, volumeID string) e
 	if err := s.k8s.DeletePVC(ctx, vol.Namespace, vol.PVCName); err != nil {
 		return fmt.Errorf("delete pvc: %w", err)
 	}
-	s.store.DeleteVolume(volumeID)
-	return nil
+	return s.store.DeleteVolume(volumeID)
 }
 
 func (s *Service) CreateSnapshot(ctx context.Context, tenantID, volumeID, name string, tags []string) (*platform.Snapshot, error) {
@@ -97,10 +101,13 @@ func (s *Service) CreateSnapshot(ctx context.Context, tenantID, volumeID, name s
 		Namespace: vol.Namespace, SnapshotUID: string(created.GetUID()),
 		State: "creating", Tags: normalizeTags(tags), CreatedAt: store.Now(),
 	}
-	s.store.SaveSnapshot(snap)
+	if err := s.store.SaveSnapshot(snap); err != nil {
+		_ = s.k8s.DeleteVolumeSnapshot(ctx, vol.Namespace, snapName) // free the name for a retry
+		return nil, err
+	}
 	if ready, err := s.k8s.WaitVolumeSnapshotReady(ctx, vol.Namespace, snapName, 180); err == nil && ready {
 		snap.State = "ready"
-		s.store.SaveSnapshot(snap)
+		_ = s.store.SaveSnapshot(snap) // lists read the state from the cluster
 	}
 	return snap, nil
 }
@@ -121,7 +128,9 @@ func (s *Service) UpdateSnapshot(ctx context.Context, tenantID, snapshotID strin
 	if tags != nil {
 		target.Tags = normalizeTags(*tags)
 	}
-	s.store.SaveSnapshot(target)
+	if err := s.store.SaveSnapshot(target); err != nil {
+		return nil, err
+	}
 	return target, nil
 }
 

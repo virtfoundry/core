@@ -23,9 +23,9 @@ type recordingSnapshotStore struct {
 	saveSnapshotCalls int
 }
 
-func (r *recordingSnapshotStore) SaveSnapshot(s *platform.Snapshot) {
+func (r *recordingSnapshotStore) SaveSnapshot(s *platform.Snapshot) error {
 	r.saveSnapshotCalls++
-	r.Memory.SaveSnapshot(s)
+	return r.Memory.SaveSnapshot(s)
 }
 
 func TestDeleteVolume_AttachedReturnsConflict(t *testing.T) {

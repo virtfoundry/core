@@ -1,16 +1,18 @@
 package store
 
 import (
-	"time"
+	"errors"
 
+	iaerrors "github.com/virtfoundry/core/internal/pkg/errors"
 	"github.com/virtfoundry/core/internal/platform"
 	"github.com/virtfoundry/core/internal/platform/store/mapping"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
-func (k *Kubernetes) SaveAPIKey(key *platform.APIKey) {
+func (k *Kubernetes) SaveAPIKey(key *platform.APIKey) error {
 	ns := mapping.SystemNamespace
 	if key.TenantID != "" {
 		if tns, ok := k.tenantNamespace(key.TenantID); ok {
@@ -27,8 +29,21 @@ func (k *Kubernetes) SaveAPIKey(key *platform.APIKey) {
 	}
 	obj := mapping.APIKeyToUnstructured(key, userCR, crName)
 	secret := mapping.APIKeySecret(crName, key.SecretHash, ns)
-	_, _ = k.clientset.CoreV1().Secrets(ns).Create(k.ctx(), secret, metav1.CreateOptions{})
-	k.saveNamespacedMapped(mapping.APIKeyGVR, ns, func() *unstructured.Unstructured { return obj }, func(saved *unstructured.Unstructured) {
+	// The CR is named after the key: saving over another key would silently kill it.
+	existing, err := k.dyn.Resource(mapping.APIKeyGVR).Namespace(ns).Get(k.ctx(), crName, metav1.GetOptions{})
+	if err == nil && !mapping.MatchesID(existing, key.ID) {
+		return iaerrors.NewConflictError("an api key named " + crName + " already exists")
+	}
+	if apierrors.IsNotFound(err) { // new key: the hash never changes afterwards
+		_, err = k.clientset.CoreV1().Secrets(ns).Create(k.ctx(), secret, metav1.CreateOptions{})
+		if apierrors.IsAlreadyExists(err) { // left by a deleted key with this name
+			_, err = k.clientset.CoreV1().Secrets(ns).Update(k.ctx(), secret, metav1.UpdateOptions{})
+		}
+	}
+	if err != nil {
+		return writeError("apikeys", crName, err)
+	}
+	return k.saveNamespacedMapped(mapping.APIKeyGVR, ns, func() *unstructured.Unstructured { return obj }, func(saved *unstructured.Unstructured) {
 		*key = *k.apiKeyFromCR(saved, ns, true)
 	})
 }
@@ -161,25 +176,24 @@ func (k *Kubernetes) resolveUserForAPIKeyList(userID, username string) (*platfor
 	return k.GetUser(userID)
 }
 
-func (k *Kubernetes) DeleteAPIKey(id string) {
-	key, ok := k.GetAPIKey(id)
+// DeleteAPIKey revokes a key by removing its CR; authentication looks the CR up.
+func (k *Kubernetes) DeleteAPIKey(id string) error {
+	obj, ns, ok := k.findNamespacedByID(mapping.APIKeyGVR, id)
 	if !ok {
-		return
+		return nil
 	}
-	now := time.Now().UTC()
-	key.RevokedAt = &now
-	k.SaveAPIKey(key)
+	if err := k.deleteNamespaced(mapping.APIKeyGVR, ns, obj.GetName()); err != nil {
+		return err
+	}
+	// Best effort: the chart grants no Secret delete in tenant namespaces, and
+	// the hash is useless without the CR.
+	_ = k.clientset.CoreV1().Secrets(ns).Delete(k.ctx(), mapping.APIKeySecretName(obj.GetName()), metav1.DeleteOptions{})
+	return nil
 }
 
-func (k *Kubernetes) TouchAPIKeyLastUsed(id string) {
-	key, ok := k.GetAPIKey(id)
-	if !ok {
-		return
-	}
-	now := time.Now().UTC()
-	key.LastUsedAt = &now
-	k.SaveAPIKey(key)
-}
+// TouchAPIKeyLastUsed does nothing: lastUsedAt was never stored, and saving the
+// key on every request could bring back one revoked at the same time.
+func (k *Kubernetes) TouchAPIKeyLastUsed(string) {}
 
 func (k *Kubernetes) apiKeyFromCR(obj *unstructured.Unstructured, ns string, withSecret bool) *platform.APIKey {
 	key := mapping.APIKeyFromUnstructured(obj)
@@ -248,31 +262,34 @@ func (k *Kubernetes) ListPendingJobs(limit int) []*platform.AsyncJob {
 	return out
 }
 
-func (k *Kubernetes) PurgeTenantData(tenantID string) {
+func (k *Kubernetes) PurgeTenantData(tenantID string) error {
 	ns, ok := k.tenantNamespace(tenantID)
 	if !ok {
-		return
+		return nil
 	}
 	gvrs := []schema.GroupVersionResource{
 		mapping.InstanceGVR, mapping.DiskGVR, mapping.DiskSnapshotGVR, mapping.InstanceSnapshotGVR,
 		mapping.NetworkGVR, mapping.SecurityGroupGVR, mapping.VPCGVR, mapping.TemplateGVR,
 		mapping.SSHKeyGVR, mapping.APIKeyGVR, mapping.IPAddressGVR,
 	}
+	var errs []error
 	for _, gvr := range gvrs {
 		list, err := k.dyn.Resource(gvr).Namespace(ns).List(k.ctx(), metav1.ListOptions{})
 		if err != nil {
+			errs = append(errs, deleteError(gvr.Resource, ns, err))
 			continue
 		}
 		for i := range list.Items {
-			k.deleteNamespaced(gvr, ns, list.Items[i].GetName())
+			errs = append(errs, k.deleteNamespaced(gvr, ns, list.Items[i].GetName()))
 		}
 	}
 	for _, u := range k.ListUsersByTenant(tenantID) {
-		k.DeleteUser(u.ID)
+		errs = append(errs, k.DeleteUser(u.ID))
 	}
 	if t, ok := k.GetTenant(tenantID); ok {
 		if u, ok := k.GetUserByUsername(t.Slug + "-admin"); ok {
-			k.DeleteUser(u.ID)
+			errs = append(errs, k.DeleteUser(u.ID))
 		}
 	}
+	return errors.Join(errs...)
 }

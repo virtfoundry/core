@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 
+	iaerrors "github.com/virtfoundry/core/internal/pkg/errors"
 	"github.com/virtfoundry/core/internal/platform"
 	"github.com/virtfoundry/core/internal/platform/store/mapping"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -23,28 +24,31 @@ func (k *Kubernetes) roleNamespace(r *platform.RoleRecord) (string, bool) {
 	return t.Namespace, true
 }
 
-func (k *Kubernetes) SaveRole(r *platform.RoleRecord) {
+func (k *Kubernetes) SaveRole(r *platform.RoleRecord) error {
 	ctx := context.Background()
 	ns, ok := k.roleNamespace(r)
 	if !ok {
-		return
+		return errTenantMissing(r.TenantID)
 	}
 	defer k.invalidateRolePermCache()
 
+	// A role is replaced, not merged, so a removed permission is really removed.
 	roles := k.dyn.Resource(mapping.RoleGVR).Namespace(ns)
-	obj := mapping.RoleToUnstructured(r, ns)
-	existing, err := roles.Get(ctx, obj.GetName(), metav1.GetOptions{})
-	var saved *unstructured.Unstructured
-	switch {
-	case apierrors.IsNotFound(err):
-		saved, err = roles.Create(ctx, obj, metav1.CreateOptions{})
-	case err == nil:
-		obj.SetResourceVersion(existing.GetResourceVersion())
-		saved, err = roles.Update(ctx, obj, metav1.UpdateOptions{})
-	}
-	if err == nil {
+	return saveMapped(mapping.RoleGVR, func() *unstructured.Unstructured {
+		return mapping.RoleToUnstructured(r, ns)
+	}, func(saved *unstructured.Unstructured) {
 		*r = *mapping.RoleFromUnstructured(saved, r.TenantID)
-	}
+	}, func(obj *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+		existing, err := roles.Get(ctx, obj.GetName(), metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			return roles.Create(ctx, obj, metav1.CreateOptions{})
+		}
+		if err != nil {
+			return nil, err
+		}
+		obj.SetResourceVersion(existing.GetResourceVersion())
+		return roles.Update(ctx, obj, metav1.UpdateOptions{})
+	})
 }
 
 func (k *Kubernetes) GetRole(id string) (*platform.RoleRecord, bool) {
@@ -117,17 +121,17 @@ func (k *Kubernetes) ListRoles(tenantID string) []*platform.RoleRecord {
 	return out
 }
 
-func (k *Kubernetes) DeleteRole(id string) {
+func (k *Kubernetes) DeleteRole(id string) error {
 	r, ok := k.GetRole(id)
 	if !ok {
-		return
+		return nil
 	}
 	ns, ok := k.roleNamespace(r)
 	if !ok {
-		return
+		return nil
 	}
-	_ = k.dyn.Resource(mapping.RoleGVR).Namespace(ns).Delete(context.Background(), mapping.RoleCRName(r.Name), metav1.DeleteOptions{})
-	k.invalidateRolePermCache()
+	defer k.invalidateRolePermCache()
+	return k.deleteNamespaced(mapping.RoleGVR, ns, mapping.RoleCRName(r.Name))
 }
 
 // GetRolePermissions returns the permissions stored in the role. An existing role
@@ -144,11 +148,11 @@ func (k *Kubernetes) GetRolePermissions(roleID string) ([]string, bool) {
 	return append([]string(nil), r.Permissions...), true
 }
 
-func (k *Kubernetes) SetRolePermissions(roleID string, perms []string) {
+func (k *Kubernetes) SetRolePermissions(roleID string, perms []string) error {
 	r, ok := k.GetRole(roleID)
 	if !ok {
-		return
+		return iaerrors.NewNotFoundError("role", roleID)
 	}
 	r.Permissions = append([]string(nil), perms...)
-	k.SaveRole(r)
+	return k.SaveRole(r)
 }

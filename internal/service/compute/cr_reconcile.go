@@ -235,8 +235,12 @@ func (s *Service) deleteVMViaOperator(ctx context.Context, tenantID, vmName stri
 				s.store.ReleaseIPAddressByAddress(nic.NetworkID, nic.IP)
 			}
 		}
-		s.releaseVolumesForVM(tenantID, vm.ID)
-		s.store.DeleteVM(vm.ID)
+		if err := s.releaseVolumesForVM(tenantID, vm.ID); err != nil {
+			return err
+		}
+		if err := s.store.DeleteVM(vm.ID); err != nil {
+			return err
+		}
 	}
 	key := vmStateKey{tenantID: tenantID, name: vmName}
 	s.vmStateMu.Lock()

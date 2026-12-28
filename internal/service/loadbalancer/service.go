@@ -45,7 +45,9 @@ func (s *Service) CreateTargetGroup(tenantID, name, protocol string, port int) (
 		State:     stateActive,
 		CreatedAt: store.Now(),
 	}
-	s.store.SaveTargetGroup(tg)
+	if err := s.store.SaveTargetGroup(tg); err != nil {
+		return nil, err
+	}
 	return tg, nil
 }
 
@@ -58,9 +60,10 @@ func (s *Service) DeleteTargetGroup(ctx context.Context, tenantID, id string) er
 	if !ok || tg.TenantID != tenantID {
 		return iaerrors.NewNotFoundError("target group", id)
 	}
-	s.store.DeleteLBTargetsByTargetGroup(id)
-	s.store.DeleteTargetGroup(id)
-	return nil
+	if err := s.store.DeleteLBTargetsByTargetGroup(id); err != nil {
+		return err
+	}
+	return s.store.DeleteTargetGroup(id)
 }
 
 func (s *Service) CreateLoadBalancer(ctx context.Context, tenantID, name, description string) (*platform.LoadBalancer, error) {
@@ -86,7 +89,9 @@ func (s *Service) CreateLoadBalancer(ctx context.Context, tenantID, name, descri
 		State:       stateCreating,
 		CreatedAt:   store.Now(),
 	}
-	s.store.SaveLoadBalancer(lb)
+	if err := s.store.SaveLoadBalancer(lb); err != nil {
+		return nil, err
+	}
 	return lb, nil
 }
 
@@ -101,8 +106,7 @@ func (s *Service) DeleteLoadBalancer(ctx context.Context, tenantID, id string) e
 	}
 	// Listeners are part of the CR; the operator-owned Service and EndpointSlices
 	// are garbage-collected with it.
-	s.store.DeleteLoadBalancer(id)
-	return nil
+	return s.store.DeleteLoadBalancer(id)
 }
 
 func (s *Service) CreateListener(ctx context.Context, tenantID, lbID, protocol string, port int, targetGroupID string) (*platform.LBListener, error) {
@@ -130,7 +134,9 @@ func (s *Service) CreateListener(ctx context.Context, tenantID, lbID, protocol s
 		TargetGroupID:  targetGroupID,
 		CreatedAt:      store.Now(),
 	}
-	s.store.SaveLBListener(listener)
+	if err := s.store.SaveLBListener(listener); err != nil {
+		return nil, err
+	}
 	return listener, nil
 }
 
@@ -143,8 +149,7 @@ func (s *Service) DeleteListener(ctx context.Context, tenantID, lbID, listenerID
 	if !ok || listener.LoadBalancerID != lbID || listener.TenantID != tenantID {
 		return iaerrors.NewNotFoundError("listener", listenerID)
 	}
-	s.store.DeleteLBListener(listenerID)
-	return nil
+	return s.store.DeleteLBListener(listenerID)
 }
 
 func (s *Service) RegisterTarget(ctx context.Context, tenantID, targetGroupID, vmID string) (*platform.LBTarget, error) {
@@ -170,7 +175,9 @@ func (s *Service) RegisterTarget(ctx context.Context, tenantID, targetGroupID, v
 		State:         "registered",
 		CreatedAt:     store.Now(),
 	}
-	s.store.SaveLBTarget(target)
+	if err := s.store.SaveLBTarget(target); err != nil {
+		return nil, err
+	}
 	return target, nil
 }
 

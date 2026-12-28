@@ -79,7 +79,9 @@ func (s *Service) Create(tenantID, name string, tags []string) (*CreateResult, e
 		Tags:        shared.NormalizeTags(tags),
 		CreatedAt:   store.Now(),
 	}
-	s.store.SaveSSHKeyPair(key)
+	if err := s.store.SaveSSHKeyPair(key); err != nil {
+		return nil, err
+	}
 
 	privPEM, err := marshalOpenSSHPrivateKey(priv)
 	if err != nil {
@@ -116,7 +118,9 @@ func (s *Service) Register(tenantID, name, publicKey string, tags []string) (*pl
 		Tags:        shared.NormalizeTags(tags),
 		CreatedAt:   store.Now(),
 	}
-	s.store.SaveSSHKeyPair(key)
+	if err := s.store.SaveSSHKeyPair(key); err != nil {
+		return nil, err
+	}
 	return key, nil
 }
 
@@ -130,7 +134,9 @@ func (s *Service) UpdateTags(tenantID, id string, tags *[]string) (*platform.SSH
 	if tags != nil {
 		k.Tags = shared.NormalizeTags(*tags)
 	}
-	s.store.SaveSSHKeyPair(k)
+	if err := s.store.SaveSSHKeyPair(k); err != nil {
+		return nil, err
+	}
 	return k, nil
 }
 
@@ -139,8 +145,7 @@ func (s *Service) Delete(tenantID, id string) error {
 	if !ok {
 		return fmt.Errorf("ssh key not found")
 	}
-	s.store.DeleteSSHKeyPair(k.ID)
-	return nil
+	return s.store.DeleteSSHKeyPair(k.ID)
 }
 
 func (s *Service) PublicKeyLine(tenantID, id string) (string, error) {

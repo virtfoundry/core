@@ -33,7 +33,9 @@ func (s *Service) BootstrapRoot(username, password string) (*platform.User, erro
 		State:        "active",
 		CreatedAt:    store.Now(),
 	}
-	s.store.SaveUser(u)
+	if err := s.store.SaveUser(u); err != nil {
+		return nil, err
+	}
 	return u, nil
 }
 
@@ -61,11 +63,12 @@ func (s *Service) EnsureRootPasswordHash(username, password string) (bool, error
 		return false, fmt.Errorf("hash root password: %w", err)
 	}
 	u.PasswordHash = hash
-	s.store.SaveUser(u)
+	if err := s.store.SaveUser(u); err != nil {
+		return false, err
+	}
 
-	// SaveUser implementations intentionally have no error return. Read back
-	// the hash so a failed Secret write is surfaced during startup instead of
-	// becoming a later, opaque login failure.
+	// Read back the hash: a Secret that is still unreadable must stop startup
+	// instead of becoming a later, opaque login failure.
 	stored, ok := s.store.GetUserByUsername(username)
 	if !ok || stored.PasswordHash == "" {
 		return false, fmt.Errorf("root user %q credential hash was not persisted", username)
@@ -77,13 +80,13 @@ func (s *Service) EnsureRootPasswordHash(username, password string) (bool, error
 }
 
 // LinkRootToTenant assigns the default tenant to root when not yet set.
-func (s *Service) LinkRootToTenant(tenantID string) {
+func (s *Service) LinkRootToTenant(tenantID string) error {
 	root, ok := s.store.GetUserByUsername("root")
 	if !ok || root.TenantID != "" {
-		return
+		return nil
 	}
 	root.TenantID = tenantID
-	s.store.SaveUser(root)
+	return s.store.SaveUser(root)
 }
 
 func (s *Service) ResolveTenantID(claims *auth.Claims, requestedTenant string) (string, error) {

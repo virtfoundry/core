@@ -4,14 +4,22 @@ import (
 	"context"
 	"strings"
 
+	iaerrors "github.com/virtfoundry/core/internal/pkg/errors"
 	"github.com/virtfoundry/core/internal/platform"
 	"github.com/virtfoundry/core/internal/platform/store/mapping"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/client-go/util/retry"
 )
 
-func (k *Kubernetes) SaveUser(u *platform.User) {
+func (k *Kubernetes) SaveUser(u *platform.User) error {
+	return writeError("users", mapping.UserCRName(u.Username), retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		return k.saveUser(u)
+	}))
+}
+
+func (k *Kubernetes) saveUser(u *platform.User) error {
 	if u.RoleID == "" {
 		u.RoleID = RoleIDForLegacy(u.Role)
 	}
@@ -30,8 +38,11 @@ func (k *Kubernetes) SaveUser(u *platform.User) {
 	if roleCRName == "" {
 		// The role could not be resolved: keep the stored reference, and never create a user without one.
 		existing, err := k.dyn.Resource(mapping.UserGVR).Get(ctx, mapping.UserCRName(u.Username), metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			return iaerrors.NewNotFoundError("role", u.RoleID)
+		}
 		if err != nil {
-			return
+			return err
 		}
 		roleCRName, _, _ = unstructured.NestedString(existing.Object, "spec", "roleRef", "name")
 	}
@@ -51,18 +62,20 @@ func (k *Kubernetes) SaveUser(u *platform.User) {
 	secret := mapping.UserSecret(crName, u.PasswordHash)
 	_, secretErr := k.clientset.CoreV1().Secrets(k.systemNS()).Create(ctx, secret, metav1.CreateOptions{})
 	if secretErr != nil && !apierrors.IsAlreadyExists(secretErr) {
-		return
+		return secretErr
 	}
 	if apierrors.IsAlreadyExists(secretErr) {
 		existing, getErr := k.clientset.CoreV1().Secrets(k.systemNS()).Get(ctx, secret.Name, metav1.GetOptions{})
 		if getErr != nil {
-			return
+			return getErr
 		}
 		if existing.Data == nil {
 			existing.Data = map[string][]byte{}
 		}
 		existing.Data[mapping.SecretKeyPasswordHash] = []byte(u.PasswordHash)
-		_, _ = k.clientset.CoreV1().Secrets(k.systemNS()).Update(ctx, existing, metav1.UpdateOptions{})
+		if _, err := k.clientset.CoreV1().Secrets(k.systemNS()).Update(ctx, existing, metav1.UpdateOptions{}); err != nil {
+			return err
+		}
 	}
 
 	existing, err := k.dyn.Resource(mapping.UserGVR).Get(ctx, crName, metav1.GetOptions{})
@@ -71,10 +84,10 @@ func (k *Kubernetes) SaveUser(u *platform.User) {
 		if createErr == nil {
 			*u = *k.userFromCR(ctx, created, true)
 		}
-		return
+		return createErr
 	}
 	if err != nil {
-		return
+		return err
 	}
 
 	obj.SetResourceVersion(existing.GetResourceVersion())
@@ -88,6 +101,7 @@ func (k *Kubernetes) SaveUser(u *platform.User) {
 	if updateErr == nil {
 		*u = *k.userFromCR(ctx, updated, true)
 	}
+	return updateErr
 }
 
 func (k *Kubernetes) GetUserByUsername(username string) (*platform.User, bool) {
@@ -169,15 +183,20 @@ func (k *Kubernetes) ListUsersByTenant(tenantID string) []*platform.User {
 	return out
 }
 
-func (k *Kubernetes) DeleteUser(id string) {
+func (k *Kubernetes) DeleteUser(id string) error {
 	u, ok := k.GetUser(id)
 	if !ok {
-		return
+		return nil
 	}
 	crName := mapping.UserCRName(u.Username)
 	ctx := context.Background()
-	_ = k.dyn.Resource(mapping.UserGVR).Delete(ctx, crName, metav1.DeleteOptions{})
-	_ = k.clientset.CoreV1().Secrets(k.systemNS()).Delete(ctx, mapping.UserSecretName(crName), metav1.DeleteOptions{})
+	if err := k.deleteCluster(mapping.UserGVR, crName); err != nil {
+		return err
+	}
+	// The user is gone and cannot log in: a leftover Secret is only logged.
+	secret := mapping.UserSecretName(crName)
+	_ = deleteError("secrets", secret, k.clientset.CoreV1().Secrets(k.systemNS()).Delete(ctx, secret, metav1.DeleteOptions{}))
+	return nil
 }
 
 func (k *Kubernetes) userFromCR(ctx context.Context, obj *unstructured.Unstructured, withPassword bool) *platform.User {

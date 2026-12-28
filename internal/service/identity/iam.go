@@ -65,7 +65,9 @@ func (s *Service) CreateUser(tenantID string, in CreateUserInput, actor *auth.Ac
 		Role: role, RoleID: roleID, TenantID: tenantID,
 		Email: in.Email, State: "active", Tags: shared.NormalizeTags(in.Tags), CreatedAt: store.Now(),
 	}
-	s.store.SaveUser(u)
+	if err := s.store.SaveUser(u); err != nil {
+		return nil, err
+	}
 	return u, nil
 }
 
@@ -101,7 +103,9 @@ func (s *Service) UpdateUser(tenantID, userID, email, roleID, state string, tags
 		u.RoleID = role.ID
 		u.Role = legacyRole(role)
 	}
-	s.store.SaveUser(u)
+	if err := s.store.SaveUser(u); err != nil {
+		return nil, err
+	}
 	return u, nil
 }
 
@@ -113,8 +117,7 @@ func (s *Service) DeleteUser(tenantID, userID string) error {
 	if u.Role == platform.RoleRoot {
 		return fmt.Errorf("cannot delete root user")
 	}
-	s.store.DeleteUser(userID)
-	return nil
+	return s.store.DeleteUser(userID)
 }
 
 func (s *Service) CreateRole(tenantID string, in CreateRoleInput, actor *auth.Actor) (*platform.RoleRecord, error) {
@@ -138,8 +141,12 @@ func (s *Service) CreateRole(tenantID string, in CreateRoleInput, actor *auth.Ac
 		ID: store.NewID(), TenantID: tenantID, Name: name,
 		Description: in.Description, Permissions: in.Permissions, Tags: shared.NormalizeTags(in.Tags), CreatedAt: store.Now(),
 	}
-	s.store.SaveRole(r)
-	s.store.SetRolePermissions(r.ID, in.Permissions)
+	if err := s.store.SaveRole(r); err != nil {
+		return nil, err
+	}
+	if err := s.store.SetRolePermissions(r.ID, in.Permissions); err != nil {
+		return nil, err
+	}
 	r.Permissions = in.Permissions
 	return r, nil
 }
@@ -164,9 +171,13 @@ func (s *Service) UpdateRole(tenantID, roleID string, desc string, perms []strin
 	if tags != nil {
 		r.Tags = shared.NormalizeTags(*tags)
 	}
-	s.store.SaveRole(r)
+	if err := s.store.SaveRole(r); err != nil {
+		return nil, err
+	}
 	if perms != nil {
-		s.store.SetRolePermissions(roleID, perms)
+		if err := s.store.SetRolePermissions(roleID, perms); err != nil {
+			return nil, err
+		}
 		r.Permissions = perms
 	} else {
 		r.Permissions, _ = s.store.GetRolePermissions(roleID)
@@ -179,8 +190,7 @@ func (s *Service) DeleteRole(tenantID, roleID string) error {
 	if !ok || r.IsSystem || r.TenantID != tenantID {
 		return fmt.Errorf("role not found")
 	}
-	s.store.DeleteRole(roleID)
-	return nil
+	return s.store.DeleteRole(roleID)
 }
 
 func (s *Service) CreateAPIKey(userID, tenantID string, in CreateAPIKeyInput, actor *auth.Actor) (*CreateAPIKeyResult, error) {
@@ -214,7 +224,9 @@ func (s *Service) CreateAPIKey(userID, tenantID string, in CreateAPIKeyInput, ac
 	if k.Name == "" {
 		k.Name = "default"
 	}
-	s.store.SaveAPIKey(k)
+	if err := s.store.SaveAPIKey(k); err != nil {
+		return nil, err
+	}
 	return &CreateAPIKeyResult{Key: k, Secret: full}, nil
 }
 
@@ -236,8 +248,7 @@ func (s *Service) RevokeAPIKey(userID, keyID, tenantID string, admin, root bool)
 	if admin && !root && tenantID != "" && k.TenantID != tenantID {
 		return fmt.Errorf("forbidden")
 	}
-	s.store.DeleteAPIKey(keyID)
-	return nil
+	return s.store.DeleteAPIKey(keyID)
 }
 
 // UpdateAPIKeyTags replaces the key tag list. A nil slice leaves tags
@@ -256,7 +267,9 @@ func (s *Service) UpdateAPIKeyTags(userID, keyID, tenantID string, tags *[]strin
 	if tags != nil {
 		k.Tags = shared.NormalizeTags(*tags)
 	}
-	s.store.SaveAPIKey(k)
+	if err := s.store.SaveAPIKey(k); err != nil {
+		return nil, err
+	}
 	return k, nil
 }
 

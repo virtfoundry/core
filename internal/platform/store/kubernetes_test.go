@@ -147,6 +147,12 @@ func newTestDynamicClient() *fake.FakeDynamicClient {
 		mapping.InstanceSnapshotGVR: "InstanceSnapshotList",
 		mapping.LoadBalancerGVR:     "LoadBalancerList",
 		mapping.TargetGroupGVR:      "TargetGroupList",
+		mapping.NetworkGVR:          "NetworkList",
+		mapping.VPCGVR:              "VPCList",
+		mapping.TemplateGVR:         "TemplateList",
+		mapping.SSHKeyGVR:           "SSHKeyList",
+		mapping.IPAddressGVR:        "IPAddressList",
+		mapping.OfferingGVR:         "OfferingList",
 	}
 	scheme := runtime.NewScheme()
 	_ = corev1.AddToScheme(scheme)
