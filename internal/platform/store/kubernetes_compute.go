@@ -3,6 +3,7 @@ package store
 import (
 	"fmt"
 
+	iaerrors "github.com/virtfoundry/core/internal/pkg/errors"
 	"github.com/virtfoundry/core/internal/platform"
 	"github.com/virtfoundry/core/internal/platform/store/mapping"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -32,7 +33,7 @@ func (k *Kubernetes) SaveVM(vm *platform.PlatformVM) error {
 	}
 	slug := k.tenantSlug(vm.TenantID)
 	prior := *vm
-	return k.saveNamespacedMapped(mapping.InstanceGVR, ns, func() *unstructured.Unstructured {
+	return saveMapped(mapping.InstanceGVR, func() *unstructured.Unstructured {
 		return mapping.InstanceToUnstructured(vm, slug, offeringCR, templateCR, networkRefs)
 	}, func(saved *unstructured.Unstructured) {
 		fromCR, err := mapping.InstanceFromUnstructured(saved, vm.TenantID, nil)
@@ -40,6 +41,17 @@ func (k *Kubernetes) SaveVM(vm *platform.PlatformVM) error {
 			return
 		}
 		mapping.MergePlatformVM(vm, &prior, fromCR)
+	}, func(obj *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+		// The CR is named after the VM: saving over another VM would edit it.
+		return k.upsertNamespacedIf(mapping.InstanceGVR, ns, obj, func(existing *unstructured.Unstructured) error {
+			switch {
+			case mapping.MatchesID(existing, prior.ID):
+				return nil
+			case existing.GetDeletionTimestamp() != nil:
+				return iaerrors.NewConflictError("a vm named " + existing.GetName() + " is still being deleted, try again")
+			}
+			return iaerrors.NewConflictError("a vm named " + existing.GetName() + " already exists")
+		})
 	})
 }
 
