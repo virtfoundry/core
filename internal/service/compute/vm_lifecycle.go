@@ -6,6 +6,7 @@ import (
 
 	"github.com/virtfoundry/core/internal/platform"
 	"github.com/virtfoundry/core/internal/service/shared"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 func (s *Service) StartVM(ctx context.Context, tenantID, vmName string) (*platform.PlatformVM, error) {
@@ -58,12 +59,20 @@ func (s *Service) patchKubeVirtRunStrategy(ctx context.Context, tenantID, vmName
 }
 
 func (s *Service) DeleteVM(ctx context.Context, tenantID, vmName string) error {
-	if s.operatorReconcile {
-		return s.deleteVMViaOperator(ctx, tenantID, vmName)
-	}
 	ns, err := shared.TenantNamespace(s.store, tenantID)
 	if err != nil {
 		return err
+	}
+	if s.operatorReconcile {
+		return s.deleteVMViaOperator(ctx, tenantID, vmName)
+	}
+	// First, so a failed cleanup can be retried: the NodePort must not outlive
+	// the VM and reach whoever gets its IP next. With the operator, Kubernetes
+	// does it: the Instance owns the Service.
+	if s.k8s != nil {
+		if err := s.k8s.DeleteVMSSHService(ctx, ns, vmName); err != nil {
+			return err
+		}
 	}
 	if vm, ok := s.store.GetVMByName(tenantID, vmName); ok {
 		for _, nic := range vm.NICs {
@@ -105,7 +114,15 @@ func (s *Service) ExposeVMSSH(ctx context.Context, tenantID, vmName string, node
 	if info.IP == "" {
 		return 0, fmt.Errorf("vm has no IP yet")
 	}
-	return s.k8s.EnsureVMSSHService(ctx, ns, vmName, info.IP, nodePort)
+	var owner *metav1.OwnerReference
+	if s.operatorReconcile {
+		vm, ok := s.store.GetVMByName(tenantID, vmName)
+		if !ok { // KubeVirt can still be removing the VM of a deleted Instance.
+			return 0, fmt.Errorf("vm not found")
+		}
+		owner = vmSSHOwner(vm)
+	}
+	return s.k8s.EnsureVMSSHService(ctx, ns, vmName, info.IP, nodePort, owner)
 }
 
 type VMSSHInfo struct {
