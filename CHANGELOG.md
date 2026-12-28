@@ -12,6 +12,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning: [Se
 
 ### Fixed
 
+- Removing every rule from a security group is now stored. The API answered with the old rules, and the next edit of the group applied them again.
 - Custom tenant roles work with the Kubernetes store. They were stored without permissions, could not be edited, deleted or assigned, and a user given one got read-only access instead. Custom roles created before have no permissions: set them again. Users that were given one have an empty role reference and keep read-only access: assign the role again.
 - A custom role grants exactly the permissions it lists. An empty or deleted role grants nothing; it used to fall back to read-only access.
 - Assigning a role requires holding every permission it grants, by ID, by name or by default. Before, `users:write` alone was enough to hand out `tenant.admin`. A refused IAM request answers 403 instead of 500.

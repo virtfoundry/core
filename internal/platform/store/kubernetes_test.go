@@ -139,6 +139,7 @@ func newTestDynamicClient() *fake.FakeDynamicClient {
 		mapping.TenantGVR:           "TenantList",
 		mapping.UserGVR:             "UserList",
 		mapping.RoleGVR:             "RoleList",
+		mapping.SecurityGroupGVR:    "SecurityGroupList",
 		mapping.DiskGVR:             "DiskList",
 		mapping.DiskSnapshotGVR:     "DiskSnapshotList",
 		mapping.InstanceGVR:         "InstanceList",

@@ -87,19 +87,18 @@ func SGToUnstructured(sg *platform.SecurityGroup, tenantSlug, vpcCRName string) 
 	if vpcCRName != "" {
 		spec["vpcRef"] = localRef(vpcCRName)
 	}
-	if len(sg.Rules) > 0 {
-		rules := make([]interface{}, 0, len(sg.Rules))
-		for _, r := range sg.Rules {
-			rules = append(rules, map[string]interface{}{
-				"direction": r.Direction,
-				"protocol":  r.Protocol,
-				"portFrom":  int64(r.PortFrom),
-				"portTo":    int64(r.PortTo),
-				"cidr":      r.CIDR,
-			})
-		}
-		spec["rules"] = rules
+	// Always written, even empty: an update keeps fields that are missing here.
+	rules := make([]interface{}, 0, len(sg.Rules))
+	for _, r := range sg.Rules {
+		rules = append(rules, map[string]interface{}{
+			"direction": r.Direction,
+			"protocol":  r.Protocol,
+			"portFrom":  int64(r.PortFrom),
+			"portTo":    int64(r.PortTo),
+			"cidr":      r.CIDR,
+		})
 	}
+	spec["rules"] = rules
 	tags := make([]interface{}, 0, len(sg.Tags))
 	for _, tag := range sg.Tags {
 		tag = strings.TrimSpace(tag)
