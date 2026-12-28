@@ -2,10 +2,12 @@ package compute
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/virtfoundry/core/internal/infra/hypervisor"
 	iaerrors "github.com/virtfoundry/core/internal/pkg/errors"
 	"github.com/virtfoundry/core/internal/platform"
 	"github.com/virtfoundry/core/internal/platform/store"
@@ -300,5 +302,41 @@ func TestRequireOperatorTemplate(t *testing.T) {
 	}
 	if err := requireOperatorTemplate(false, nil); err != nil {
 		t.Fatalf("the legacy hypervisor path may deploy from an image: %v", err)
+	}
+}
+
+// Security groups are NetworkPolicies, which do not filter Multus bridge NICs.
+// A deploy that asks for one must fail instead of starting an unfiltered VM.
+func TestDeployVM_OperatorReconcileRefusesSecurityGroups(t *testing.T) {
+	mem := store.NewMemory()
+	mem.SaveTenant(&platform.Tenant{ID: "t1", Slug: "acme", Namespace: "virtfoundry-tenant-acme"})
+	mem.SaveNetwork(&platform.Network{
+		ID: "net-priv", TenantID: "t1", Name: "private",
+		NetworkType: platform.NetworkTypeIsolated, NADName: "private", NADNamespace: "virtfoundry-tenant-acme",
+	})
+	mem.SaveSSHKeyPair(&platform.SSHKeyPair{ID: "key-1", TenantID: "t1", Name: "admin", PublicKey: "ssh-ed25519 AAAA"})
+	mem.SaveVMTemplate(&platform.VMTemplate{
+		ID: "tmpl-1", Name: "ubuntu", SourceType: "container", OSType: "linux",
+		Image: "quay.io/containerdisks/ubuntu:22.04", State: "Active",
+	})
+	s := New(mem, nil, &hypervisor.KubeVirtDriver{}, nil)
+	s.SetOperatorReconcile(true)
+	in := DeployVMInput{
+		Name: "web", TemplateID: "tmpl-1", SSHKeyID: "key-1", NetworkIDs: []string{"net-priv"},
+		SecurityGroupIDs: []string{"sg-1"},
+	}
+
+	_, err := s.DeployVM(t.Context(), "t1", in)
+	var iaErr *iaerrors.IaaSError
+	if !errors.As(err, &iaErr) || iaErr.HTTPStatus() != 400 || !strings.Contains(iaErr.Message, "security_group_ids") {
+		t.Fatalf("err = %v, want 400 naming security_group_ids", err)
+	}
+	if _, ok := mem.GetVMByName("t1", "web"); ok {
+		t.Fatal("refused deploy must not store an Instance")
+	}
+
+	in.SecurityGroupIDs = []string{}
+	if _, err := s.DeployVM(t.Context(), "t1", in); err != nil {
+		t.Fatalf("empty security_group_ids must deploy: %v", err)
 	}
 }

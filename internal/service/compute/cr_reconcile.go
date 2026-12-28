@@ -37,6 +37,11 @@ func (s *Service) canDeployViaOperator(deployTmpl *platform.VMTemplate, in Deplo
 	if len(networkIDs) > 0 && !s.networksAllIsolated(networkIDs) {
 		return false
 	}
+	// A security group is a NetworkPolicy, which does not filter Multus bridge
+	// NICs: accepting it would start a VM the caller believes is firewalled.
+	if len(in.SecurityGroupIDs) > 0 {
+		return false
+	}
 	// One-time cloud-init passwords are not on the Instance CR yet — keep
 	// those deploys off the CR-first path. SSH keys go via sshKeyRefs.
 	if strings.TrimSpace(in.CloudInitPassword) != "" {
@@ -87,6 +92,9 @@ func (s *Service) operatorDeployUnsupportedReason(deployTmpl *platform.VMTemplat
 	if len(networkIDs) > 0 && !s.networksAllIsolated(networkIDs) {
 		reasons = append(reasons, "shared/public networks")
 	}
+	if len(in.SecurityGroupIDs) > 0 {
+		reasons = append(reasons, "security_group_ids (not enforced on VM networks yet)")
+	}
 	if strings.TrimSpace(in.CloudInitPassword) != "" {
 		reasons = append(reasons, "cloud_init_password")
 	}
@@ -95,7 +103,7 @@ func (s *Service) operatorDeployUnsupportedReason(deployTmpl *platform.VMTemplat
 	}
 	return "operator reconcile is enabled: refuse hypervisor dual-write for " +
 		strings.Join(reasons, ", ") +
-		"; use a CR-first-compatible deploy (SSH key, isolated networks, no public IP/shared networks/iso/password)"
+		"; use a CR-first-compatible deploy (SSH key, isolated networks, no public IP/shared networks/security groups/iso/password)"
 }
 
 func (s *Service) deployVMViaOperator(

@@ -11,7 +11,7 @@ Free to use, modify, and self-host.
 | Multi-tenancy | Tenant namespaces, root impersonation |
 | IAM | Users, roles, API keys (`vfd_live_...`) |
 | Compute | KubeVirt VMs, templates, offerings (shared + dedicated CPU), **VM** snapshots |
-| Network | VPCs, private subnets, public network profile, security groups |
+| Network | VPCs, private subnets, public network profile, security groups (not enforced on VM networks yet) |
 | Storage | Volumes; **volume** snapshots (requires CSI `VolumeSnapshot` + snapshot-capable StorageClass — not `local-path`) |
 | Access | SSH keys (required for Linux create), optional one-time `cloud_init_password`, noVNC console, REST API |
 | Packaging | Helm chart, optional sideload scripts |
