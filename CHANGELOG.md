@@ -24,6 +24,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning: [Se
 - Role names must have only lowercase letters, digits and `-` (up to 63 characters), and names that match a system role are refused. Other names answered 201 without storing the role.
 - With more than one API replica, a replica with an outdated tenant cache could return `400 tenant_id required for root` and remove the tenant link from the root user. A tenant missing from the cache is now reloaded, a user save keeps the existing tenant link when the tenant cannot be resolved, and a replica that loses the race to create a tenant uses the stored record.
 - With the Kubernetes store, VM reads no longer use the 20s in-process list cache, so a change made by the operator or another API replica shows on the next request. Catalog lookups now run once per distinct offering and template in a list.
+- With the Kubernetes store, `GET /vms` and `GET /vms/{name}` return the VM networks in `nics`, with `network_id`. They were missing after the deploy answer. `ip` is filled when the VM has one network. The console shows the network of each VM and the VM count of each network.
+- `DELETE /networks/{id}` and `DELETE /vpcs/{id}` answer 409 while a VM uses the network. With the Kubernetes store the check never matched, so the network was removed from under the VM.
 
 ### Changed
 

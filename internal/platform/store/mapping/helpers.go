@@ -104,6 +104,11 @@ func MergeUnstructuredSpec(dst, src *unstructured.Unstructured) {
 		if ref, ok := v.(map[string]interface{}); ok && len(ref) == 1 && ref["name"] == "" && dstSpec[k] != nil {
 			continue
 		}
+		// The networks of an Instance are fixed at deploy. Rewriting them from
+		// what was read would drop the ones whose Network CR is gone.
+		if k == "nics" && dstSpec[k] != nil {
+			continue
+		}
 		dstSpec[k] = v
 	}
 	_ = unstructured.SetNestedMap(dst.Object, dstSpec, "spec")
