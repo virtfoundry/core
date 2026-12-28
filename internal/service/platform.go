@@ -43,18 +43,20 @@ type PlatformService struct {
 
 func NewPlatformService(st store.Repository, k8s *platformk8s.Manager, kv *hypervisor.KubeVirtDriver, hub EventBroadcaster) *PlatformService {
 	computeSvc := compute.New(st, k8s, kv, hub)
+	tenantSvc := tenant.New(st, k8s)
 	if _, ok := st.(*store.Kubernetes); ok {
 		computeSvc.SetOperatorReconcile(true)
+		tenantSvc.SetOperatorReconcile(true)
 	}
 	return &PlatformService{
-		tenant:   tenant.New(st, k8s),
+		tenant:   tenantSvc,
 		identity: identity.New(st),
 		network:  network.New(st, k8s),
 		storage:  storage.New(st, k8s),
 		compute:  computeSvc,
 		jobs:     jobs.New(st, computeSvc),
 		sshkeys:  sshkeys.New(st),
-		lb:       loadbalancer.New(st, k8s),
+		lb:       loadbalancer.New(st),
 		kv:       kv,
 	}
 }
@@ -155,7 +157,6 @@ func (s *PlatformService) UpdateAPIKeyTags(userID, keyID, tenantID string, tags 
 }
 
 func (s *PlatformService) BootstrapNetworking(ctx context.Context, cfg config.NetworkingConfig) error {
-	s.network.ConfigureBridges(cfg.Isolated.BridgeName)
 	s.compute.ConfigureVMNetworking(cfg.VM.DefaultNetwork, cfg.VM.AllowPodNetwork)
 	return s.network.BootstrapSharedNetwork(ctx, cfg.Public)
 }

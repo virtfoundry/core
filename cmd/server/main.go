@@ -182,25 +182,25 @@ func main() {
 	// authorization: vms:console alone is enough, vms:write is not required.
 	consoleAPI := v1.NewRoute().Subrouter()
 	consoleAPI.Use(middleware.Authenticate(authSvc, repo, identitySvc))
-	consoleAPI.Use(middleware.AuditRootImpersonation(repo))
+	consoleAPI.Use(middleware.AuditRootImpersonation())
 	consoleAPI.Use(middleware.RequirePermission(auth.PermVMsConsole))
 	consoleAPI.HandleFunc("/vms/{name}/console-ticket", consoleHandler.IssueConsoleTicket).Methods("POST")
 
 	vksKubeconfigAPI := v1.NewRoute().Subrouter()
 	vksKubeconfigAPI.Use(middleware.Authenticate(authSvc, repo, identitySvc))
-	vksKubeconfigAPI.Use(middleware.AuditRootImpersonation(repo))
+	vksKubeconfigAPI.Use(middleware.AuditRootImpersonation())
 	vksKubeconfigAPI.Use(middleware.RequirePermission(auth.PermVKSKubeconfig))
 	vksKubeconfigAPI.HandleFunc("/vks/clusters/{name}/kubeconfig", vksHandler.GetKubeconfig).Methods("GET")
 
 	eventsAPI := v1.NewRoute().Subrouter()
 	eventsAPI.Use(middleware.Authenticate(authSvc, repo, identitySvc))
-	eventsAPI.Use(middleware.AuditRootImpersonation(repo))
+	eventsAPI.Use(middleware.AuditRootImpersonation())
 	eventsAPI.HandleFunc("/events-ticket", eventsHandler.IssueEventsTicket).Methods("POST")
 
 	protected := v1.NewRoute().Subrouter()
 	protected.Use(middleware.Authenticate(authSvc, repo, identitySvc))
 	protected.Use(middleware.AutoPermission)
-	protected.Use(middleware.AuditRootImpersonation(repo))
+	protected.Use(middleware.AuditRootImpersonation())
 	protected.HandleFunc("/auth/me", platformHandler.Me).Methods("GET")
 	protected.HandleFunc("/dashboard/summary", platformHandler.DashboardSummary).Methods("GET")
 	protected.HandleFunc("/search", platformHandler.Search).Methods("GET")
@@ -334,9 +334,9 @@ func main() {
 	}
 
 	// gRPC spike (#135): cmux dual-stack on the same :8080 as REST.
-	// Set VIRTFOUNDRY_GRPC=0 to disable and keep HTTP-only (fail-soft).
+	// Opt-in: set VIRTFOUNDRY_GRPC=1 to enable; default is HTTP-only.
 	// Timeouts from #161 apply to HTTP-only, cmux HTTP, and fallback paths.
-	grpcEnabled := os.Getenv("VIRTFOUNDRY_GRPC") != "0"
+	grpcEnabled := os.Getenv("VIRTFOUNDRY_GRPC") == "1"
 	srv := &http.Server{
 		Addr:              addr,
 		Handler:           router,

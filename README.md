@@ -38,12 +38,12 @@ helm repo update
 
 # 1. CRDs (separate release: they hold your data, Helm never deletes them)
 helm install virtfoundry-crds virtfoundry/virtfoundry-crds \
-  --version 0.12.0 \
+  --version 0.13.0 \
   -n virtfoundry-system --create-namespace
 
 # 2. Operator + API + UI in one release
 helm install virtfoundry virtfoundry/virtfoundry-platform \
-  --version 0.12.0 \
+  --version 0.13.0 \
   -n virtfoundry-system \
   --set-string core.secrets.rootPassword='choose-a-strong-password' \
   --set-string core.secrets.jwtSecret="$(openssl rand -hex 32)"
@@ -90,7 +90,7 @@ Requires `KUBECONFIG` pointing at a cluster with `virtfoundry.io` CRDs installed
 
 See [docs/superpowers/specs/2026-09-01-crd-operator-design.md](docs/superpowers/specs/2026-09-01-crd-operator-design.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-**gRPC spike (experimental):** `InstanceService` behind cmux on the same `:8080` as REST — see [docs/GRPC-SPIKE.md](docs/GRPC-SPIKE.md). REST remains canonical for UI/TF; set `VIRTFOUNDRY_GRPC=0` to disable.
+**gRPC spike (experimental):** `InstanceService` behind cmux on the same `:8080` as REST — see [docs/GRPC-SPIKE.md](docs/GRPC-SPIKE.md). REST remains canonical for UI/TF; disabled by default; set `VIRTFOUNDRY_GRPC=1` to enable.
 
 ## Documentation
 

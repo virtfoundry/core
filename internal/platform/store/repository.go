@@ -58,8 +58,6 @@ type Repository interface {
 	GetNetwork(id string) (*platform.Network, bool)
 	DeleteNetwork(id string)
 
-	SaveAuditEvent(e *platform.AuditEvent)
-	ListAuditEvents(targetTenantID string, limit int) []*platform.AuditEvent
 
 	AllocateIPAddress(networkID string) (*platform.IPAddress, error)
 	ReleaseIPAddressByVMNic(vmNicID string)
@@ -80,7 +78,7 @@ type Repository interface {
 	GetVMSnapshot(id string) (*platform.VMSnapshot, bool)
 	DeleteVMSnapshot(id string)
 
-	SaveVM(vm *platform.PlatformVM)
+	SaveVM(vm *platform.PlatformVM) error
 	GetVM(id string) (*platform.PlatformVM, bool)
 	GetVMByName(tenantID, name string) (*platform.PlatformVM, bool)
 	GetVMByExternalUUID(source, externalUUID string) (*platform.PlatformVM, bool)

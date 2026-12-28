@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/virtfoundry/core/internal/platform"
+	iaerrors "github.com/virtfoundry/core/internal/pkg/errors"
 	"github.com/virtfoundry/core/internal/platform/branding"
 	cidrutil "github.com/virtfoundry/core/internal/platform/cidr"
 	platformk8s "github.com/virtfoundry/core/internal/platform/k8s"
@@ -42,29 +43,31 @@ func (s *Service) EnsureDefaultSecurityGroup(ctx context.Context, tenantID strin
 
 // Service manages VPCs, private networks and security groups.
 type Service struct {
-	store          store.Repository
-	k8s            *platformk8s.Manager
-	isolatedBridge string
+	store store.Repository
+	k8s   *platformk8s.Manager
 }
 
 func New(st store.Repository, k8s *platformk8s.Manager) *Service {
-	return &Service{store: st, k8s: k8s, isolatedBridge: branding.BridgeName}
+	return &Service{store: st, k8s: k8s}
 }
 
-func (s *Service) ConfigureBridges(isolated string) {
-	if isolated != "" {
-		s.isolatedBridge = isolated
+// allVPCCIDRs lists VPC CIDRs of every tenant: isolated networks share the host
+// (per-tenant bridge with the gateway on the node), so overlap across tenants breaks routing.
+func (s *Service) allVPCCIDRs() []string {
+	var out []string
+	for _, t := range s.store.ListTenants() {
+		for _, v := range s.store.ListVPCs(t.ID) {
+			out = append(out, v.CIDR)
+		}
 	}
+	return out
 }
 
 func (s *Service) CreateVPC(ctx context.Context, tenantID, name, vpcCIDR string, tags []string) (*platform.VPC, *platform.Network, error) {
 	if _, ok := s.store.GetTenant(tenantID); !ok {
 		return nil, nil, fmt.Errorf("tenant not found")
 	}
-	var existing []string
-	for _, v := range s.store.ListVPCs(tenantID) {
-		existing = append(existing, v.CIDR)
-	}
+	existing := s.allVPCCIDRs()
 	if vpcCIDR == "" {
 		plan := cidrutil.PlanVPC(existing)
 		for _, s := range plan.Suggestions {
@@ -91,6 +94,11 @@ func (s *Service) CreateVPC(ctx context.Context, tenantID, name, vpcCIDR string,
 	if vpcSlug == "" {
 		return nil, nil, fmt.Errorf("invalid vpc name")
 	}
+	for _, v := range s.store.ListVPCs(tenantID) {
+		if shared.SanitizeSlug(v.Name) == vpcSlug {
+			return nil, nil, iaerrors.NewResourceInUseError("vpc", fmt.Sprintf("vpc %q already exists in this tenant", v.Name))
+		}
+	}
 
 	defaultNetCIDR, err := cidrutil.AllocateSubnet(vpcCIDR, nil, 24)
 	if err != nil {
@@ -104,7 +112,7 @@ func (s *Service) CreateVPC(ctx context.Context, tenantID, name, vpcCIDR string,
 		branding.LabelVPCName:     name,
 		branding.LabelNetworkRole: "default",
 	}
-	if err := s.k8s.CreateNetworkAttachment(ctx, tenantNS, nadName, defaultNetCIDR, s.isolatedBridge, labels); err != nil {
+	if err := s.k8s.CreateNetworkAttachment(ctx, tenantNS, nadName, defaultNetCIDR, labels); err != nil {
 		return nil, nil, err
 	}
 
@@ -272,7 +280,7 @@ func (s *Service) CreateNetwork(ctx context.Context, tenantID, vpcID, name, subn
 		platformk8s.LabelVPCID:    vpcID,
 		branding.LabelVPCName:     vpc.Name,
 	}
-	if err := s.k8s.CreateNetworkAttachment(ctx, tenantNS, nadName, subnetCIDR, s.isolatedBridge, labels); err != nil {
+	if err := s.k8s.CreateNetworkAttachment(ctx, tenantNS, nadName, subnetCIDR, labels); err != nil {
 		return nil, err
 	}
 

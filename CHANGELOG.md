@@ -6,6 +6,35 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning: [Se
 
 ## [Unreleased]
 
+### Added
+
+- **Resource tags (API + UI):** `VPC`, `SecurityGroup`, `VKSCluster`, IAM (`User`, `Role`, `APIKey`), `Network`, `Volume`, `Snapshot`, `VMSnapshot` and `SSHKeyPair` now carry a `tags` list, mirroring the existing VM `Instance.spec.tags`. Create endpoints accept `tags` (`POST /vpcs`, `/security-groups`, `/vks/clusters`, `/users`, `/roles`, `/api-keys`, `/networks`, `/volumes`, `/snapshots`, `/vm-snapshots`, `/ssh-keys`, `/ssh-keys/register`). New tag-only `PATCH` endpoints were added (`/vks/clusters/{name}`, `/api-keys/{id}`, `/volumes/{id}`, `/snapshots/{id}`, `/vm-snapshots/{id}`, `/ssh-keys/{id}`) and the existing `PATCH /vpcs/{id}`, `/security-groups/{id}`, `/users/{id}`, `/roles/{id}` and `/networks/{id}` now also accept `tags` while keeping every other field optional. Tags are normalized server-side (trim, drop blanks, dedupe) and persisted on each CR's `spec.tags`. The UI adds a reusable `TagsInput` / `TagPills` / `TagsEditorModal` and a Tags column with an "Edit tags" action on the VPCs, Security Groups, Clusters, IAM, Networks (incl. public network), Volumes, Snapshots, VM Snapshots and SSH Keys pages.
+
+### Fixed
+
+- With more than one API replica, a replica with an outdated tenant cache could return `400 tenant_id required for root` and remove the tenant link from the root user. A tenant missing from the cache is now reloaded, a user save keeps the existing tenant link when the tenant cannot be resolved, and a replica that loses the race to create a tenant uses the stored record.
+- With the Kubernetes store, VM reads no longer use the 20s in-process list cache, so a change made by the operator or another API replica shows on the next request. Catalog lookups now run once per distinct offering and template in a list.
+
+### Changed
+
+- Load balancers, listeners, target groups and targets are stored as `LoadBalancer` and `TargetGroup` CRs, so they survive API restarts. The operator creates the Service and EndpointSlices. Needs operator#85 and its CRDs. Load balancers created on 0.13 were held in API memory and must be created again; a new one with the same name takes over the existing Service.
+- Root impersonation audit records are written to stdout as JSON with `audit=true`, whatever the configured log level. They were kept only in API memory, with no endpoint to read them and no size limit. Collect them from the API pod logs.
+- With the Kubernetes store, the API no longer creates tenant namespaces, quotas or the CDI egress policy: it writes the Tenant CR and waits up to 60s for `virtfoundry-operator` to create the namespace. New tenants get only the operator quota (20 PVCs instead of 50, plus its CPU, memory and Service limits). Quotas the API created before stay until removed by hand. Needs an operator with the CDI egress policy (operator#84).
+- gRPC spike (cmux on `:8080`) is now disabled by default; set `VIRTFOUNDRY_GRPC=1` to enable.
+
+## [0.13.0] - 2026-11-13
+
+### Fixed
+
+- Isolated networks of different tenants no longer share a bridge: each tenant gets its own bridge (`vfb` + 8 hex of the namespace hash) and its own CNI network name, and core refuses a VPC CIDR that overlaps any other tenant's VPC. Before, a VM in one tenant could reach a VM of another tenant on the same node ([#272](https://github.com/virtfoundry/core/pull/272)).
+- Deploying with an unknown `service_offering_id` returns 400 instead of silently using 1 vCPU / 1024 Mi.
+- `SaveVM` returns the error: a failed Instance write no longer answers 201 for a VM that exists only in the cache.
+- Creating a VPC whose name already exists in the tenant returns 409 instead of overwriting it ([#273](https://github.com/virtfoundry/core/pull/273)).
+
+### Changed
+
+- Version aligned with the VirtFoundry 0.13.0 release.
+
 ## [0.12.0] - 2026-10-16
 
 ### Added
@@ -21,8 +50,6 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning: [Se
 - Docs: VKS moved out of the CNCF Sandbox application scope ([#254](https://github.com/virtfoundry/core/pull/254)).
 
 ### Added
-
-- **Resource tags (API + UI):** `VPC`, `SecurityGroup`, `VKSCluster`, IAM (`User`, `Role`, `APIKey`), `Network`, `Volume`, `Snapshot`, `VMSnapshot` and `SSHKeyPair` now carry a `tags` list, mirroring the existing VM `Instance.spec.tags`. Create endpoints accept `tags` (`POST /vpcs`, `/security-groups`, `/vks/clusters`, `/users`, `/roles`, `/api-keys`, `/networks`, `/volumes`, `/snapshots`, `/vm-snapshots`, `/ssh-keys`, `/ssh-keys/register`). New tag-only `PATCH` endpoints were added (`/vks/clusters/{name}`, `/api-keys/{id}`, `/volumes/{id}`, `/snapshots/{id}`, `/vm-snapshots/{id}`, `/ssh-keys/{id}`) and the existing `PATCH /vpcs/{id}`, `/security-groups/{id}`, `/users/{id}`, `/roles/{id}` and `/networks/{id}` now also accept `tags` while keeping every other field optional. Tags are normalized server-side (trim, drop blanks, dedupe) and persisted on each CR's `spec.tags`. The UI adds a reusable `TagsInput` / `TagPills` / `TagsEditorModal` and a Tags column with an "Edit tags" action on the VPCs, Security Groups, Clusters, IAM, Networks (incl. public network), Volumes, Snapshots, VM Snapshots and SSH Keys pages.
 
 - **Dashboard:** the `/dashboard` page now surfaces Kubernetes host telemetry (node count, ready nodes, allocatable CPU and memory, distinct kubelet versions and OS image) sourced from `core/v1/nodes` via the `KubeVirtDriver`. The new `GET /api/v1/dashboard/summary` field `hosts` is additive; older clients keep working. The section renders a disabled state when the cluster is unreachable (Forbidden, RBAC, no kubeconfig) so the endpoint never 500s. Tier 1 only — no new dependency.
 
