@@ -59,14 +59,15 @@ func (h *PlatformHandler) CreateVPC(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Name string `json:"name"`
-		CIDR string `json:"cidr"`
+		Name string   `json:"name"`
+		CIDR string   `json:"cidr"`
+		Tags []string `json:"tags"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, `{"error":"invalid body"}`, http.StatusBadRequest)
 		return
 	}
-	vpc, defNet, err := h.svc.CreateVPCWithDefaultNet(r.Context(), tid, req.Name, req.CIDR)
+	vpc, defNet, err := h.svc.CreateVPCWithDefaultNet(r.Context(), tid, req.Name, req.CIDR, req.Tags)
 	if err != nil {
 		respondError(w, err)
 		return
@@ -82,13 +83,14 @@ func (h *PlatformHandler) UpdateVPC(w http.ResponseWriter, r *http.Request) {
 	}
 	id := mux.Vars(r)["id"]
 	var req struct {
-		Name string `json:"name"`
+		Name string    `json:"name"`
+		Tags *[]string `json:"tags"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, `{"error":"invalid body"}`, http.StatusBadRequest)
 		return
 	}
-	vpc, err := h.svc.UpdateVPC(r.Context(), tid, id, req.Name)
+	vpc, err := h.svc.UpdateVPC(r.Context(), tid, id, req.Name, req.Tags)
 	if err != nil {
 		respondError(w, err)
 		return
@@ -130,12 +132,13 @@ func (h *PlatformHandler) CreateSecurityGroup(w http.ResponseWriter, r *http.Req
 		Description string                       `json:"description"`
 		VPCID       string                       `json:"vpc_id"`
 		Rules       []platform.SecurityGroupRule `json:"rules"`
+		Tags        []string                     `json:"tags"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, `{"error":"invalid body"}`, http.StatusBadRequest)
 		return
 	}
-	sg, err := h.svc.CreateSecurityGroup(r.Context(), tid, req.VPCID, req.Name, req.Description, req.Rules)
+	sg, err := h.svc.CreateSecurityGroup(r.Context(), tid, req.VPCID, req.Name, req.Description, req.Rules, req.Tags)
 	if err != nil {
 		respondError(w, err)
 		return
@@ -152,14 +155,15 @@ func (h *PlatformHandler) UpdateSecurityGroup(w http.ResponseWriter, r *http.Req
 	id := mux.Vars(r)["id"]
 	var req struct {
 		Name        string                       `json:"name"`
-		Description string                       `json:"description"`
+		Description *string                      `json:"description"`
 		Rules       []platform.SecurityGroupRule `json:"rules"`
+		Tags        *[]string                    `json:"tags"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, `{"error":"invalid body"}`, http.StatusBadRequest)
 		return
 	}
-	sg, err := h.svc.UpdateSecurityGroup(r.Context(), tid, id, req.Name, req.Description, req.Rules)
+	sg, err := h.svc.UpdateSecurityGroup(r.Context(), tid, id, req.Name, req.Description, req.Rules, req.Tags)
 	if err != nil {
 		respondError(w, err)
 		return
@@ -197,16 +201,17 @@ func (h *PlatformHandler) CreateNetwork(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var req struct {
-		Name   string `json:"name"`
-		CIDR   string `json:"cidr"`
-		VPCID  string `json:"vpc_id"`
-		Prefix int    `json:"prefix"`
+		Name   string   `json:"name"`
+		CIDR   string   `json:"cidr"`
+		VPCID  string   `json:"vpc_id"`
+		Prefix int      `json:"prefix"`
+		Tags   []string `json:"tags"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, `{"error":"invalid body"}`, http.StatusBadRequest)
 		return
 	}
-	net, err := h.svc.CreateNetwork(r.Context(), tid, req.VPCID, req.Name, req.CIDR, req.Prefix)
+	net, err := h.svc.CreateNetwork(r.Context(), tid, req.VPCID, req.Name, req.CIDR, req.Prefix, req.Tags)
 	if err != nil {
 		respondError(w, err)
 		return
@@ -222,13 +227,14 @@ func (h *PlatformHandler) UpdateNetwork(w http.ResponseWriter, r *http.Request) 
 	}
 	id := mux.Vars(r)["id"]
 	var req struct {
-		Name string `json:"name"`
+		Name string    `json:"name"`
+		Tags *[]string `json:"tags"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, `{"error":"invalid body"}`, http.StatusBadRequest)
 		return
 	}
-	net, err := h.svc.UpdateNetwork(r.Context(), tid, id, req.Name)
+	net, err := h.svc.UpdateNetwork(r.Context(), tid, id, req.Name, req.Tags)
 	if err != nil {
 		respondError(w, err)
 		return

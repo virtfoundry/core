@@ -32,19 +32,42 @@ func (h *PlatformHandler) CreateVMSnapshot(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	var req struct {
-		VMName string `json:"vm_name"`
-		Name   string `json:"name"`
+		VMName string   `json:"vm_name"`
+		Name   string   `json:"name"`
+		Tags   []string `json:"tags"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, `{"error":"invalid body"}`, http.StatusBadRequest)
 		return
 	}
-	snap, err := h.svc.CreateVMSnapshot(r.Context(), tid, req.VMName, req.Name)
+	snap, err := h.svc.CreateVMSnapshot(r.Context(), tid, req.VMName, req.Name, req.Tags)
 	if err != nil {
 		respondError(w, err)
 		return
 	}
 	respondJSON(w, http.StatusCreated, map[string]interface{}{"vm_snapshot": snap})
+}
+
+func (h *PlatformHandler) UpdateVMSnapshot(w http.ResponseWriter, r *http.Request) {
+	tid, err := h.tenantID(r)
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	id := mux.Vars(r)["id"]
+	var req struct {
+		Tags *[]string `json:"tags"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, `{"error":"invalid body"}`, http.StatusBadRequest)
+		return
+	}
+	snap, err := h.svc.UpdateVMSnapshot(r.Context(), tid, id, req.Tags)
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	respondJSON(w, http.StatusOK, map[string]interface{}{"vm_snapshot": snap})
 }
 
 func (h *PlatformHandler) DeleteVMSnapshot(w http.ResponseWriter, r *http.Request) {

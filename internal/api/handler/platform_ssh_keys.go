@@ -31,13 +31,14 @@ func (h *PlatformHandler) CreateSSHKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Name string `json:"name"`
+		Name string   `json:"name"`
+		Tags []string `json:"tags"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Name == "" {
 		http.Error(w, `{"error":"name required"}`, http.StatusBadRequest)
 		return
 	}
-	out, err := h.svc.CreateSSHKey(tid, req.Name)
+	out, err := h.svc.CreateSSHKey(tid, req.Name, req.Tags)
 	if err != nil {
 		respondError(w, err)
 		return
@@ -55,19 +56,42 @@ func (h *PlatformHandler) RegisterSSHKey(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var req struct {
-		Name      string `json:"name"`
-		PublicKey string `json:"public_key"`
+		Name      string   `json:"name"`
+		PublicKey string   `json:"public_key"`
+		Tags      []string `json:"tags"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Name == "" || req.PublicKey == "" {
 		http.Error(w, `{"error":"name and public_key required"}`, http.StatusBadRequest)
 		return
 	}
-	key, err := h.svc.RegisterSSHKey(tid, req.Name, req.PublicKey)
+	key, err := h.svc.RegisterSSHKey(tid, req.Name, req.PublicKey, req.Tags)
 	if err != nil {
 		respondError(w, err)
 		return
 	}
 	respondJSON(w, http.StatusCreated, map[string]interface{}{"key": publicSSHKey(key)})
+}
+
+func (h *PlatformHandler) UpdateSSHKey(w http.ResponseWriter, r *http.Request) {
+	tid, err := h.tenantID(r)
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	id := mux.Vars(r)["id"]
+	var req struct {
+		Tags *[]string `json:"tags"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, `{"error":"invalid body"}`, http.StatusBadRequest)
+		return
+	}
+	key, err := h.svc.UpdateSSHKey(tid, id, req.Tags)
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	respondJSON(w, http.StatusOK, map[string]interface{}{"key": publicSSHKey(key)})
 }
 
 func (h *PlatformHandler) DeleteSSHKey(w http.ResponseWriter, r *http.Request) {
@@ -92,6 +116,6 @@ func publicSSHKey(k *platform.SSHKeyPair) map[string]interface{} {
 	}
 	return map[string]interface{}{
 		"id": k.ID, "tenant_id": k.TenantID, "name": k.Name,
-		"public_key": k.PublicKey, "fingerprint": k.Fingerprint, "created_at": k.CreatedAt,
+		"public_key": k.PublicKey, "fingerprint": k.Fingerprint, "tags": k.Tags, "created_at": k.CreatedAt,
 	}
 }

@@ -185,6 +185,7 @@ func publicUser(u *platform.User) map[string]interface{} {
 	return map[string]interface{}{
 		"id": u.ID, "username": u.Username, "role": u.Role,
 		"role_id": u.RoleID, "tenant_id": u.TenantID, "email": u.Email, "state": u.State,
+		"tags": u.Tags,
 	}
 }
 

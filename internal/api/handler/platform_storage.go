@@ -23,8 +23,9 @@ func (h *PlatformHandler) CreateVolume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Name   string `json:"name"`
-		SizeGi int    `json:"size_gi"`
+		Name   string   `json:"name"`
+		SizeGi int      `json:"size_gi"`
+		Tags   []string `json:"tags"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, `{"error":"invalid body"}`, http.StatusBadRequest)
@@ -33,12 +34,34 @@ func (h *PlatformHandler) CreateVolume(w http.ResponseWriter, r *http.Request) {
 	if req.SizeGi <= 0 {
 		req.SizeGi = 10
 	}
-	vol, err := h.svc.CreateVolume(r.Context(), tid, req.Name, req.SizeGi)
+	vol, err := h.svc.CreateVolume(r.Context(), tid, req.Name, req.SizeGi, req.Tags)
 	if err != nil {
 		respondError(w, err)
 		return
 	}
 	respondJSON(w, http.StatusCreated, map[string]interface{}{"volume": vol})
+}
+
+func (h *PlatformHandler) UpdateVolume(w http.ResponseWriter, r *http.Request) {
+	tid, err := h.tenantID(r)
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	id := mux.Vars(r)["id"]
+	var req struct {
+		Tags *[]string `json:"tags"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, `{"error":"invalid body"}`, http.StatusBadRequest)
+		return
+	}
+	vol, err := h.svc.UpdateVolume(r.Context(), tid, id, req.Tags)
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	respondJSON(w, http.StatusOK, map[string]interface{}{"volume": vol})
 }
 
 func (h *PlatformHandler) DeleteVolume(w http.ResponseWriter, r *http.Request) {
@@ -118,17 +141,40 @@ func (h *PlatformHandler) CreateSnapshot(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var req struct {
-		VolumeID string `json:"volume_id"`
-		Name     string `json:"name"`
+		VolumeID string   `json:"volume_id"`
+		Name     string   `json:"name"`
+		Tags     []string `json:"tags"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, `{"error":"invalid body"}`, http.StatusBadRequest)
 		return
 	}
-	snap, err := h.svc.CreateSnapshot(r.Context(), tid, req.VolumeID, req.Name)
+	snap, err := h.svc.CreateSnapshot(r.Context(), tid, req.VolumeID, req.Name, req.Tags)
 	if err != nil {
 		respondError(w, err)
 		return
 	}
 	respondJSON(w, http.StatusCreated, map[string]interface{}{"snapshot": snap})
+}
+
+func (h *PlatformHandler) UpdateSnapshot(w http.ResponseWriter, r *http.Request) {
+	tid, err := h.tenantID(r)
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	id := mux.Vars(r)["id"]
+	var req struct {
+		Tags *[]string `json:"tags"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, `{"error":"invalid body"}`, http.StatusBadRequest)
+		return
+	}
+	snap, err := h.svc.UpdateSnapshot(r.Context(), tid, id, req.Tags)
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	respondJSON(w, http.StatusOK, map[string]interface{}{"snapshot": snap})
 }

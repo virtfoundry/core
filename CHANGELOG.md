@@ -6,6 +6,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning: [Se
 
 ## [Unreleased]
 
+### Added
+
+- **Resource tags (API + UI):** `VPC`, `SecurityGroup`, `VKSCluster`, IAM (`User`, `Role`, `APIKey`), `Network`, `Volume`, `Snapshot`, `VMSnapshot` and `SSHKeyPair` now carry a `tags` list, mirroring the existing VM `Instance.spec.tags`. Create endpoints accept `tags` (`POST /vpcs`, `/security-groups`, `/vks/clusters`, `/users`, `/roles`, `/api-keys`, `/networks`, `/volumes`, `/snapshots`, `/vm-snapshots`, `/ssh-keys`, `/ssh-keys/register`). New tag-only `PATCH` endpoints were added (`/vks/clusters/{name}`, `/api-keys/{id}`, `/volumes/{id}`, `/snapshots/{id}`, `/vm-snapshots/{id}`, `/ssh-keys/{id}`) and the existing `PATCH /vpcs/{id}`, `/security-groups/{id}`, `/users/{id}`, `/roles/{id}` and `/networks/{id}` now also accept `tags` while keeping every other field optional. Tags are normalized server-side (trim, drop blanks, dedupe) and persisted on each CR's `spec.tags`. The UI adds a reusable `TagsInput` / `TagPills` / `TagsEditorModal` and a Tags column with an "Edit tags" action on the VPCs, Security Groups, Clusters, IAM, Networks (incl. public network), Volumes, Snapshots, VM Snapshots and SSH Keys pages.
+
 ### Fixed
 
 - With more than one API replica, a replica with an outdated tenant cache could return `400 tenant_id required for root` and remove the tenant link from the root user. A tenant missing from the cache is now reloaded, a user save keeps the existing tenant link when the tenant cannot be resolved, and a replica that loses the race to create a tenant uses the stored record.
