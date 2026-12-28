@@ -58,12 +58,19 @@ func (s *Service) patchKubeVirtRunStrategy(ctx context.Context, tenantID, vmName
 }
 
 func (s *Service) DeleteVM(ctx context.Context, tenantID, vmName string) error {
-	if s.operatorReconcile {
-		return s.deleteVMViaOperator(ctx, tenantID, vmName)
-	}
 	ns, err := shared.TenantNamespace(s.store, tenantID)
 	if err != nil {
 		return err
+	}
+	// First, so a failed cleanup can be retried: the NodePort must not outlive
+	// the VM and reach whoever gets its IP next.
+	if s.k8s != nil {
+		if err := s.k8s.DeleteVMSSHService(ctx, ns, vmName); err != nil {
+			return err
+		}
+	}
+	if s.operatorReconcile {
+		return s.deleteVMViaOperator(ctx, tenantID, vmName)
 	}
 	if vm, ok := s.store.GetVMByName(tenantID, vmName); ok {
 		for _, nic := range vm.NICs {

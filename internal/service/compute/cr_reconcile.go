@@ -232,11 +232,6 @@ func (s *Service) setVMPowerState(ctx context.Context, tenantID, vmName, power s
 }
 
 func (s *Service) deleteVMViaOperator(ctx context.Context, tenantID, vmName string) error {
-	ns, err := shared.TenantNamespace(s.store, tenantID)
-	if err != nil {
-		return err
-	}
-	_ = ns
 	if vm, ok := s.store.GetVMByName(tenantID, vmName); ok {
 		for _, nic := range vm.NICs {
 			if nic.NetworkID != "" && nic.IP != "" {

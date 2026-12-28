@@ -6,6 +6,7 @@ import (
 
 	"github.com/virtfoundry/core/internal/platform/branding"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
@@ -54,10 +55,7 @@ func (m *Manager) EnsureVMSSHService(ctx context.Context, ns, vmName, vmIP strin
 	}
 	ep := &corev1.Endpoints{
 		ObjectMeta: metav1.ObjectMeta{Name: svcName, Namespace: ns, Labels: labels},
-		Subsets: []corev1.EndpointSubset{{
-			Addresses: []corev1.EndpointAddress{{IP: vmIP}},
-			Ports:     []corev1.EndpointPort{{Name: "ssh", Port: 22, Protocol: corev1.ProtocolTCP}},
-		}},
+		Subsets:    vmSSHSubsets(vmIP),
 	}
 	if _, err := m.Clientset.CoreV1().Endpoints(ns).Update(ctx, ep, metav1.UpdateOptions{}); err != nil {
 		if _, err2 := m.Clientset.CoreV1().Endpoints(ns).Create(ctx, ep, metav1.CreateOptions{}); err2 != nil {
@@ -74,6 +72,65 @@ func (m *Manager) EnsureVMSSHService(ctx context.Context, ns, vmName, vmIP strin
 		}
 	}
 	return nodePort, nil
+}
+
+func vmSSHSubsets(vmIP string) []corev1.EndpointSubset {
+	if vmIP == "" {
+		return nil
+	}
+	return []corev1.EndpointSubset{{
+		Addresses: []corev1.EndpointAddress{{IP: vmIP}},
+		Ports:     []corev1.EndpointPort{{Name: "ssh", Port: 22, Protocol: corev1.ProtocolTCP}},
+	}}
+}
+
+// ListVMSSHEndpoints returns the SSH Endpoints of every VM, keyed by "namespace/vm".
+func (m *Manager) ListVMSSHEndpoints(ctx context.Context) (map[string]*corev1.Endpoints, error) {
+	list, err := m.Clientset.CoreV1().Endpoints(metav1.NamespaceAll).List(ctx, metav1.ListOptions{LabelSelector: LabelVMSSH})
+	if err != nil {
+		return nil, fmt.Errorf("list ssh endpoints: %w", err)
+	}
+	out := make(map[string]*corev1.Endpoints, len(list.Items))
+	for i := range list.Items {
+		ep := &list.Items[i]
+		out[ep.Namespace+"/"+ep.Labels[LabelVMSSH]] = ep
+	}
+	return out, nil
+}
+
+// PointVMSSHEndpoints sends SSH traffic to vmIP, or nowhere when it is empty.
+func (m *Manager) PointVMSSHEndpoints(ctx context.Context, ep *corev1.Endpoints, vmIP string) error {
+	subsets := vmSSHSubsets(vmIP)
+	if equality.Semantic.DeepEqual(ep.Subsets, subsets) {
+		return nil
+	}
+	ep.Subsets = subsets
+	if _, err := m.Clientset.CoreV1().Endpoints(ep.Namespace).Update(ctx, ep, metav1.UpdateOptions{}); err != nil {
+		return fmt.Errorf("update ssh endpoints: %w", err)
+	}
+	return nil
+}
+
+// DeleteVMSSHService removes the SSH exposure of a VM, if any.
+func (m *Manager) DeleteVMSSHService(ctx context.Context, ns, vmName string) error {
+	svcName := vmName + "-ssh"
+	svc, err := m.Clientset.CoreV1().Services(ns).Get(ctx, svcName, metav1.GetOptions{})
+	if errors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("get ssh service: %w", err)
+	}
+	if svc.Labels[LabelVMSSH] != vmName {
+		return nil
+	}
+	if err := m.Clientset.CoreV1().Endpoints(ns).Delete(ctx, svcName, metav1.DeleteOptions{}); err != nil && !errors.IsNotFound(err) {
+		return fmt.Errorf("delete ssh endpoints: %w", err)
+	}
+	if err := m.Clientset.CoreV1().Services(ns).Delete(ctx, svcName, metav1.DeleteOptions{}); err != nil && !errors.IsNotFound(err) {
+		return fmt.Errorf("delete ssh service: %w", err)
+	}
+	return nil
 }
 
 // GetVMSSHNodePort returns the NodePort for an existing VM SSH service, if any.
