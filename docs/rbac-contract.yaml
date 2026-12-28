@@ -39,10 +39,10 @@ rules:
     verbs: [get]
   - apiGroup: ""
     resource: services
-    verbs: [get, create, update]
+    verbs: [get, create, update, delete]
   - apiGroup: ""
     resource: endpoints
-    verbs: [create, update]
+    verbs: [list, create, update, delete]
   - apiGroup: ""
     resource: persistentvolumeclaims
     verbs: [list, create, delete]

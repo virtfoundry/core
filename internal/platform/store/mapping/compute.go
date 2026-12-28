@@ -165,6 +165,8 @@ func InstanceToUnstructured(vm *platform.PlatformVM, tenantSlug, offeringCR, tem
 	return obj
 }
 
+// InstanceFromUnstructured maps an Instance CR to a VM. resolveNetwork turns the
+// name of a Network CR into the network ID; without it the VM has no NICs.
 func InstanceFromUnstructured(obj *unstructured.Unstructured, tenantID string, resolveNetwork func(string) string) (*platform.PlatformVM, error) {
 	vm := &platform.PlatformVM{
 		ID:         ResourceID(obj),
@@ -264,6 +266,26 @@ func InstanceFromUnstructured(obj *unstructured.Unstructured, tenantID string, r
 			}
 		}
 		vm.SSHKeyRefs = out
+	}
+	// A VM being deleted no longer holds its networks.
+	if resolveNetwork != nil && obj.GetDeletionTimestamp() == nil {
+		nics, _, err := unstructured.NestedSlice(obj.Object, "spec", "nics")
+		if err != nil {
+			return nil, fieldError("spec.nics", err)
+		}
+		for i, raw := range nics {
+			m, ok := raw.(map[string]interface{})
+			if !ok {
+				return nil, fieldError("spec.nics", fmt.Errorf("index %d: expected object", i))
+			}
+			name, _, _ := unstructured.NestedString(m, "name")
+			ref, _, _ := unstructured.NestedString(m, "networkRef", "name")
+			vm.NICs = append(vm.NICs, platform.VMNic{Name: name, Type: "multus", NetworkID: resolveNetwork(ref)})
+		}
+		// status.ip does not say which NIC it belongs to.
+		if len(vm.NICs) == 1 {
+			vm.NICs[0].IP = vm.IP
+		}
 	}
 	cloudInit, err := instanceString(obj, "spec", "cloudInitUserData")
 	if err != nil {

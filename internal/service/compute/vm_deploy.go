@@ -216,7 +216,7 @@ func (s *Service) DeployVM(ctx context.Context, tenantID string, in DeployVMInpu
 		s.applyVMInfo(vm, *info, tenant)
 	}
 	if in.ExposeSSH && info != nil && info.IP != "" {
-		if _, err := s.k8s.EnsureVMSSHService(ctx, ns, name, info.IP, 0); err == nil {
+		if _, err := s.k8s.EnsureVMSSHService(ctx, ns, name, info.IP, 0, nil); err == nil {
 			// NodePort created; IP sync will refresh state on next poll.
 		}
 	}

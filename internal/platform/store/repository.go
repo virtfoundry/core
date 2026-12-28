@@ -83,6 +83,8 @@ type Repository interface {
 	GetVMByName(tenantID, name string) (*platform.PlatformVM, bool)
 	GetVMByExternalUUID(source, externalUUID string) (*platform.PlatformVM, bool)
 	ListVMs(tenantID string) []*platform.PlatformVM
+	// NetworkInUse fails, instead of answering false, when VMs cannot be read.
+	NetworkInUse(tenantID, networkID string) (bool, error)
 	DeleteVM(id string) error
 
 	SaveJob(j *platform.AsyncJob)

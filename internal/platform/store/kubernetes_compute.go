@@ -2,6 +2,7 @@ package store
 
 import (
 	"fmt"
+	"sync"
 
 	iaerrors "github.com/virtfoundry/core/internal/pkg/errors"
 	"github.com/virtfoundry/core/internal/platform"
@@ -55,12 +56,29 @@ func (k *Kubernetes) SaveVM(vm *platform.PlatformVM) error {
 	})
 }
 
+// networkIDByCRName resolves Network CR names of a namespace to network IDs,
+// listing them once, on first use. A network that is gone resolves to "".
+func (k *Kubernetes) networkIDByCRName(ns string) func(string) string {
+	ids := sync.OnceValue(func() map[string]string {
+		list, err := k.dyn.Resource(mapping.NetworkGVR).Namespace(ns).List(k.ctx(), metav1.ListOptions{})
+		if err != nil {
+			return nil
+		}
+		out := make(map[string]string, len(list.Items))
+		for i := range list.Items {
+			out[list.Items[i].GetName()] = mapping.ResourceID(&list.Items[i])
+		}
+		return out
+	})
+	return func(name string) string { return ids()[name] }
+}
+
 func (k *Kubernetes) GetVM(id string) (*platform.PlatformVM, bool) {
 	obj, ns, ok := k.findNamespacedByID(mapping.InstanceGVR, id)
 	if !ok {
 		return nil, false
 	}
-	vm, err := mapping.InstanceFromUnstructured(obj, k.tenantIDForNamespace(ns), nil)
+	vm, err := mapping.InstanceFromUnstructured(obj, k.tenantIDForNamespace(ns), k.networkIDByCRName(ns))
 	if err != nil {
 		return nil, false
 	}
@@ -76,7 +94,7 @@ func (k *Kubernetes) GetVMByName(tenantID, name string) (*platform.PlatformVM, b
 	if err != nil {
 		return nil, false
 	}
-	vm, err := mapping.InstanceFromUnstructured(obj, tenantID, nil)
+	vm, err := mapping.InstanceFromUnstructured(obj, tenantID, k.networkIDByCRName(ns))
 	if err != nil {
 		return nil, false
 	}
@@ -88,7 +106,7 @@ func (k *Kubernetes) GetVMByExternalUUID(source, externalUUID string) (*platform
 		src, _, _ := unstructured.NestedString(obj.Object, "spec", "import", "source")
 		ext, _, _ := unstructured.NestedString(obj.Object, "spec", "import", "externalUUID")
 		if src == source && ext == externalUUID {
-			vm, err := mapping.InstanceFromUnstructured(&obj, k.tenantIDForNamespace(obj.GetNamespace()), nil)
+			vm, err := mapping.InstanceFromUnstructured(&obj, k.tenantIDForNamespace(obj.GetNamespace()), k.networkIDByCRName(obj.GetNamespace()))
 			if err != nil {
 				return nil, false
 			}
@@ -108,14 +126,49 @@ func (k *Kubernetes) ListVMs(tenantID string) []*platform.PlatformVM {
 		return nil
 	}
 	out := make([]*platform.PlatformVM, 0, len(list.Items))
+	networkID := k.networkIDByCRName(ns)
 	for i := range list.Items {
-		vm, err := mapping.InstanceFromUnstructured(&list.Items[i], tenantID, nil)
+		vm, err := mapping.InstanceFromUnstructured(&list.Items[i], tenantID, networkID)
 		if err != nil {
 			continue
 		}
 		out = append(out, vm)
 	}
 	return out
+}
+
+func (k *Kubernetes) NetworkInUse(tenantID, networkID string) (bool, error) {
+	net, netNS, ok := k.findNamespacedByID(mapping.NetworkGVR, networkID)
+	if !ok {
+		return false, fmt.Errorf("network not found")
+	}
+	ns, ok := k.tenantNamespace(tenantID)
+	if !ok {
+		return false, fmt.Errorf("tenant namespace not found for %q", tenantID)
+	}
+	if ns != netNS {
+		return false, nil // networkRef has no namespace: only VMs next to the network can use it
+	}
+	list, err := k.dyn.Resource(mapping.InstanceGVR).Namespace(ns).List(k.ctx(), metav1.ListOptions{})
+	if err != nil {
+		return false, fmt.Errorf("list instances: %w", err)
+	}
+	for i := range list.Items {
+		if list.Items[i].GetDeletionTimestamp() != nil {
+			continue
+		}
+		nics, _, err := unstructured.NestedSlice(list.Items[i].Object, "spec", "nics")
+		if err != nil {
+			return false, fmt.Errorf("instance %s: %w", list.Items[i].GetName(), err)
+		}
+		for _, raw := range nics {
+			nic, _ := raw.(map[string]interface{})
+			if ref, _, _ := unstructured.NestedString(nic, "networkRef", "name"); ref == net.GetName() {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }
 
 func (k *Kubernetes) DeleteVM(id string) error {

@@ -6,9 +6,12 @@ import (
 	"strings"
 
 	"github.com/virtfoundry/core/internal/infra/hypervisor"
+	"github.com/virtfoundry/core/internal/pkg/logger"
 	"github.com/virtfoundry/core/internal/platform"
 	"github.com/virtfoundry/core/internal/platform/store"
 	"github.com/virtfoundry/core/internal/service/shared"
+	"go.uber.org/zap"
+	corev1 "k8s.io/api/core/v1"
 )
 
 func (s *Service) GetVM(ctx context.Context, tenantID, name string) (*platform.PlatformVM, error) {
@@ -163,6 +166,15 @@ func (s *Service) listVMsFromKubeVirt(ctx context.Context, tenantID string) ([]*
 }
 
 func (s *Service) SyncAllVMStates(ctx context.Context) {
+	// Listed before the VMs: an exposure written meanwhile makes the update
+	// below conflict instead of being overwritten.
+	var sshEndpoints map[string]*corev1.Endpoints
+	if s.k8s != nil {
+		var err error
+		if sshEndpoints, err = s.k8s.ListVMSSHEndpoints(ctx); err != nil {
+			logger.Get().Warn("vm ssh sync", zap.Error(err))
+		}
+	}
 	for _, tenant := range s.store.ListTenants() {
 		var vms []*platform.PlatformVM
 		if s.operatorReconcile {
@@ -179,6 +191,11 @@ func (s *Service) SyncAllVMStates(ctx context.Context) {
 		s.enrichVMsFromCatalog(vms)
 		s.setVMListCache(tenant.ID, vms)
 		for _, vm := range vms {
+			if ep := sshEndpoints[vm.Namespace+"/"+vm.Name]; ep != nil {
+				if err := s.syncVMSSH(ctx, ep, vm); err != nil {
+					logger.Get().Warn("vm ssh sync", zap.String("vm", vm.Name), zap.Error(err))
+				}
+			}
 			key := vmStateKey{tenantID: tenant.ID, name: vm.Name}
 			sig := vmStateSignature(vm)
 			s.vmStateMu.Lock()
