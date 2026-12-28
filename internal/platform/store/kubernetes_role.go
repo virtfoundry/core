@@ -10,74 +10,86 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
+// roleNamespace returns where the Role CR lives: the system namespace for system
+// roles, the tenant namespace for the others.
+func (k *Kubernetes) roleNamespace(r *platform.RoleRecord) (string, bool) {
+	if r.IsSystem {
+		return k.systemNS(), true
+	}
+	t, ok := k.GetTenant(r.TenantID)
+	if !ok || t.Namespace == "" {
+		return "", false
+	}
+	return t.Namespace, true
+}
+
 func (k *Kubernetes) SaveRole(r *platform.RoleRecord) {
 	ctx := context.Background()
-	ns := k.systemNS()
-	if !r.IsSystem && r.TenantID != "" {
-		if t, ok := k.GetTenant(r.TenantID); ok {
-			ns = t.Namespace
-		}
+	ns, ok := k.roleNamespace(r)
+	if !ok {
+		return
 	}
+	defer k.invalidateRolePermCache()
 
+	roles := k.dyn.Resource(mapping.RoleGVR).Namespace(ns)
 	obj := mapping.RoleToUnstructured(r, ns)
-	existing, err := k.dyn.Resource(mapping.RoleGVR).Namespace(ns).Get(ctx, obj.GetName(), metav1.GetOptions{})
-	if apierrors.IsNotFound(err) {
-		created, createErr := k.dyn.Resource(mapping.RoleGVR).Namespace(ns).Create(ctx, obj, metav1.CreateOptions{})
-		if createErr == nil {
-			*r = *mapping.RoleFromUnstructured(created)
-		}
-		k.invalidateRolePermCache()
-		return
+	existing, err := roles.Get(ctx, obj.GetName(), metav1.GetOptions{})
+	var saved *unstructured.Unstructured
+	switch {
+	case apierrors.IsNotFound(err):
+		saved, err = roles.Create(ctx, obj, metav1.CreateOptions{})
+	case err == nil:
+		obj.SetResourceVersion(existing.GetResourceVersion())
+		saved, err = roles.Update(ctx, obj, metav1.UpdateOptions{})
 	}
-	if err != nil {
-		return
+	if err == nil {
+		*r = *mapping.RoleFromUnstructured(saved, r.TenantID)
 	}
-
-	obj.SetResourceVersion(existing.GetResourceVersion())
-	perms, _, _ := unstructured.NestedStringSlice(existing.Object, "spec", "permissions")
-	if len(r.Permissions) == 0 && len(perms) > 0 {
-		r.Permissions = perms
-	}
-	updated, updateErr := k.dyn.Resource(mapping.RoleGVR).Namespace(ns).Update(ctx, obj, metav1.UpdateOptions{})
-	if updateErr == nil {
-		*r = *mapping.RoleFromUnstructured(updated)
-	}
-	k.invalidateRolePermCache()
 }
 
 func (k *Kubernetes) GetRole(id string) (*platform.RoleRecord, bool) {
+	if id == "" {
+		return nil, false
+	}
 	if crName := mapping.RoleCRNameForID(id); crName != "" {
 		obj, err := k.dyn.Resource(mapping.RoleGVR).Namespace(k.systemNS()).Get(context.Background(), crName, metav1.GetOptions{})
-		if err == nil {
-			return mapping.RoleFromUnstructured(obj), true
+		if err != nil {
+			return nil, false
 		}
+		return mapping.RoleFromUnstructured(obj, ""), true
 	}
 
-	list, err := k.dyn.Resource(mapping.RoleGVR).Namespace(k.systemNS()).List(context.Background(), metav1.ListOptions{})
+	list, err := k.dyn.Resource(mapping.RoleGVR).List(context.Background(), metav1.ListOptions{})
 	if err != nil {
 		return nil, false
 	}
 	for i := range list.Items {
-		if list.Items[i].GetAnnotations()[mapping.AnnRoleID] == id || string(list.Items[i].GetUID()) == id {
-			return mapping.RoleFromUnstructured(&list.Items[i]), true
+		obj := &list.Items[i]
+		if obj.GetAnnotations()[mapping.AnnRoleID] != id && string(obj.GetUID()) != id {
+			continue
+		}
+		ns := obj.GetNamespace()
+		if ns == k.systemNS() {
+			return mapping.RoleFromUnstructured(obj, ""), true
+		}
+		// An empty tenant ID means "system role", so a namespace without a tenant is a miss.
+		if t := k.lookupTenant(func(s *tenantSnapshot) *platform.Tenant { return s.byID[s.nsToID[ns]] }); t != nil {
+			return mapping.RoleFromUnstructured(obj, t.ID), true
 		}
 	}
 	return nil, false
 }
 
 func (k *Kubernetes) GetRoleByName(tenantID, name string) (*platform.RoleRecord, bool) {
-	ns := k.systemNS()
-	if tenantID != "" {
-		if t, ok := k.GetTenant(tenantID); ok {
-			ns = t.Namespace
-		}
+	ns, ok := k.roleNamespace(&platform.RoleRecord{TenantID: tenantID, IsSystem: tenantID == ""})
+	if !ok {
+		return nil, false
 	}
-	crName := mapping.RoleCRName(name)
-	obj, err := k.dyn.Resource(mapping.RoleGVR).Namespace(ns).Get(context.Background(), crName, metav1.GetOptions{})
+	obj, err := k.dyn.Resource(mapping.RoleGVR).Namespace(ns).Get(context.Background(), mapping.RoleCRName(name), metav1.GetOptions{})
 	if err != nil {
 		return nil, false
 	}
-	r := mapping.RoleFromUnstructured(obj)
+	r := mapping.RoleFromUnstructured(obj, tenantID)
 	if r.Name != name {
 		return nil, false
 	}
@@ -90,20 +102,15 @@ func (k *Kubernetes) ListRoles(tenantID string) []*platform.RoleRecord {
 	systemList, err := k.dyn.Resource(mapping.RoleGVR).Namespace(k.systemNS()).List(context.Background(), metav1.ListOptions{})
 	if err == nil {
 		for i := range systemList.Items {
-			out = append(out, mapping.RoleFromUnstructured(&systemList.Items[i]))
+			out = append(out, mapping.RoleFromUnstructured(&systemList.Items[i], ""))
 		}
 	}
 
-	if tenantID != "" {
-		if t, ok := k.GetTenant(tenantID); ok && t.Namespace != "" {
-			tenantList, listErr := k.dyn.Resource(mapping.RoleGVR).Namespace(t.Namespace).List(context.Background(), metav1.ListOptions{})
-			if listErr == nil {
-				for i := range tenantList.Items {
-					r := mapping.RoleFromUnstructured(&tenantList.Items[i])
-					if !r.IsSystem {
-						out = append(out, r)
-					}
-				}
+	if t, ok := k.GetTenant(tenantID); ok && t.Namespace != "" {
+		tenantList, listErr := k.dyn.Resource(mapping.RoleGVR).Namespace(t.Namespace).List(context.Background(), metav1.ListOptions{})
+		if listErr == nil {
+			for i := range tenantList.Items {
+				out = append(out, mapping.RoleFromUnstructured(&tenantList.Items[i], tenantID))
 			}
 		}
 	}
@@ -115,16 +122,16 @@ func (k *Kubernetes) DeleteRole(id string) {
 	if !ok {
 		return
 	}
-	ns := k.systemNS()
-	if !r.IsSystem && r.TenantID != "" {
-		if t, ok := k.GetTenant(r.TenantID); ok {
-			ns = t.Namespace
-		}
+	ns, ok := k.roleNamespace(r)
+	if !ok {
+		return
 	}
 	_ = k.dyn.Resource(mapping.RoleGVR).Namespace(ns).Delete(context.Background(), mapping.RoleCRName(r.Name), metav1.DeleteOptions{})
 	k.invalidateRolePermCache()
 }
 
+// GetRolePermissions returns the permissions stored in the role. An existing role
+// without permissions is a hit with an empty list.
 func (k *Kubernetes) GetRolePermissions(roleID string) ([]string, bool) {
 	if perms, ok := k.cachedRolePermissions(roleID); ok {
 		return perms, true
@@ -133,12 +140,8 @@ func (k *Kubernetes) GetRolePermissions(roleID string) ([]string, bool) {
 	if !ok {
 		return nil, false
 	}
-	if len(r.Permissions) > 0 {
-		perms := append([]string(nil), r.Permissions...)
-		k.storeRolePermissionsCache(roleID, perms)
-		return perms, true
-	}
-	return nil, false
+	k.storeRolePermissionsCache(roleID, r.Permissions)
+	return append([]string(nil), r.Permissions...), true
 }
 
 func (k *Kubernetes) SetRolePermissions(roleID string, perms []string) {
@@ -148,5 +151,4 @@ func (k *Kubernetes) SetRolePermissions(roleID string, perms []string) {
 	}
 	r.Permissions = append([]string(nil), perms...)
 	k.SaveRole(r)
-	k.invalidateRolePermCache()
 }

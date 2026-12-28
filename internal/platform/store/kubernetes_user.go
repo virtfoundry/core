@@ -22,9 +22,18 @@ func (k *Kubernetes) SaveUser(u *platform.User) {
 	ctx := context.Background()
 	roleCRName := mapping.RoleCRNameForID(u.RoleID)
 	if roleCRName == "" {
-		if r, ok := k.GetRole(u.RoleID); ok {
+		// The reference is only a name, so it must be one userFromCR reads back as this role.
+		if r, ok := k.GetRole(u.RoleID); ok && (r.IsSystem || (r.TenantID == u.TenantID && !mapping.IsReservedRoleName(r.Name))) {
 			roleCRName = mapping.RoleCRName(r.Name)
 		}
+	}
+	if roleCRName == "" {
+		// The role could not be resolved: keep the stored reference, and never create a user without one.
+		existing, err := k.dyn.Resource(mapping.UserGVR).Get(ctx, mapping.UserCRName(u.Username), metav1.GetOptions{})
+		if err != nil {
+			return
+		}
+		roleCRName, _, _ = unstructured.NestedString(existing.Object, "spec", "roleRef", "name")
 	}
 
 	tenantCRName := ""
@@ -195,6 +204,18 @@ func (k *Kubernetes) userFromCR(ctx context.Context, obj *unstructured.Unstructu
 		// Tenant CR name == slug; use tenant snapshot cache (no live Get per user hydration).
 		if t := k.lookupTenant(func(s *tenantSnapshot) *platform.Tenant { return s.bySlug[tenantRef] }); t != nil {
 			u.TenantID = t.ID
+		}
+	}
+
+	// UserFromUnstructured resolves system roles only; anything else is a role of the user's tenant.
+	// ponytail: one Get per user with a custom role; cache name to ID if user lists get slow.
+	if roleRef, _, _ := unstructured.NestedString(obj.Object, "spec", "roleRef", "name"); u.RoleID == "" && roleRef != "" {
+		// Not empty: an empty RoleID means a pre-IAM user, who gets the legacy permissions.
+		u.RoleID = "missing:" + roleRef
+		if u.TenantID != "" {
+			if r, ok := k.GetRoleByName(u.TenantID, roleRef); ok {
+				u.RoleID = r.ID
+			}
 		}
 	}
 	return u

@@ -21,18 +21,20 @@ func (r *PermissionResolver) ForUser(u *platform.User) []string {
 		return nil
 	}
 	if u.RoleID != "" {
-		// System role IDs are stable — skip store GetRole/GetRolePermissions (K8s RTT on every request).
-		if perms := BuiltinPermissionsForRoleID(u.RoleID); len(perms) > 0 {
-			return perms
-		}
-		if perms, ok := r.store.GetRolePermissions(u.RoleID); ok && len(perms) > 0 {
-			return perms
-		}
-		if role, ok := r.store.GetRole(u.RoleID); ok && role.IsSystem {
-			return BuiltinPermissions(role.Name)
-		}
+		return r.ForRole(u.RoleID)
 	}
 	return auth.LegacyRolePermissions(u.Role)
+}
+
+// ForRole returns what a role grants. An empty, deleted or unknown role grants
+// nothing: falling back to the legacy permissions would hand out access nobody gave.
+func (r *PermissionResolver) ForRole(roleID string) []string {
+	// System role IDs are stable — skip the store (K8s RTT on every request).
+	if perms := BuiltinPermissionsForRoleID(roleID); len(perms) > 0 {
+		return perms
+	}
+	perms, _ := r.store.GetRolePermissions(roleID)
+	return perms
 }
 
 // BuiltinPermissionsForRoleID maps fixed system role IDs to builtins without a store round-trip.

@@ -119,7 +119,7 @@ func TestUserTagsRoundTrip(t *testing.T) {
 func TestRoleTagsRoundTrip(t *testing.T) {
 	r := &platform.RoleRecord{ID: "role-1", Name: "operator", Tags: []string{"automation", ""}}
 	obj := RoleToUnstructured(r, "ns-1")
-	got := RoleFromUnstructured(obj)
+	got := RoleFromUnstructured(obj, "tenant-1")
 	if len(got.Tags) != 1 || got.Tags[0] != "automation" {
 		t.Fatalf("Role tags round-trip: %#v", got.Tags)
 	}
