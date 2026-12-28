@@ -17,7 +17,12 @@ const (
 )
 
 // EnsureVMSSHService exposes guest SSH via NodePort targeting the VM pod network IP.
-func (m *Manager) EnsureVMSSHService(ctx context.Context, ns, vmName, vmIP string, nodePort int32) (int32, error) {
+// With an owner, Kubernetes removes the exposure once the owner is gone.
+func (m *Manager) EnsureVMSSHService(ctx context.Context, ns, vmName, vmIP string, nodePort int32, owner *metav1.OwnerReference) (int32, error) {
+	var owners []metav1.OwnerReference
+	if owner != nil {
+		owners = []metav1.OwnerReference{*owner}
+	}
 	svcName := vmName + "-ssh"
 	labels := map[string]string{
 		LabelManagedBy: ManagedByValue,
@@ -26,9 +31,10 @@ func (m *Manager) EnsureVMSSHService(ctx context.Context, ns, vmName, vmIP strin
 	}
 	svc := &corev1.Service{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      svcName,
-			Namespace: ns,
-			Labels:    labels,
+			Name:            svcName,
+			Namespace:       ns,
+			Labels:          labels,
+			OwnerReferences: owners,
 		},
 		Spec: corev1.ServiceSpec{
 			Type: corev1.ServiceTypeNodePort,
@@ -54,7 +60,7 @@ func (m *Manager) EnsureVMSSHService(ctx context.Context, ns, vmName, vmIP strin
 		}
 	}
 	ep := &corev1.Endpoints{
-		ObjectMeta: metav1.ObjectMeta{Name: svcName, Namespace: ns, Labels: labels},
+		ObjectMeta: metav1.ObjectMeta{Name: svcName, Namespace: ns, Labels: labels, OwnerReferences: owners},
 		Subsets:    vmSSHSubsets(vmIP),
 	}
 	if _, err := m.Clientset.CoreV1().Endpoints(ns).Update(ctx, ep, metav1.UpdateOptions{}); err != nil {
@@ -99,10 +105,23 @@ func (m *Manager) ListVMSSHEndpoints(ctx context.Context) (map[string]*corev1.En
 }
 
 // PointVMSSHEndpoints sends SSH traffic to vmIP, or nowhere when it is empty.
-func (m *Manager) PointVMSSHEndpoints(ctx context.Context, ep *corev1.Endpoints, vmIP string) error {
+// A given owner is recorded on an exposure that has none.
+func (m *Manager) PointVMSSHEndpoints(ctx context.Context, ep *corev1.Endpoints, vmIP string, owner *metav1.OwnerReference) error {
 	subsets := vmSSHSubsets(vmIP)
-	if equality.Semantic.DeepEqual(ep.Subsets, subsets) {
+	adopt := owner != nil && len(ep.OwnerReferences) == 0
+	if !adopt && equality.Semantic.DeepEqual(ep.Subsets, subsets) {
 		return nil
+	}
+	if adopt {
+		svc, err := m.Clientset.CoreV1().Services(ep.Namespace).Get(ctx, ep.Name, metav1.GetOptions{})
+		if err != nil {
+			return fmt.Errorf("get ssh service: %w", err)
+		}
+		svc.OwnerReferences = []metav1.OwnerReference{*owner}
+		if _, err := m.Clientset.CoreV1().Services(ep.Namespace).Update(ctx, svc, metav1.UpdateOptions{}); err != nil {
+			return fmt.Errorf("update ssh service: %w", err)
+		}
+		ep.OwnerReferences = []metav1.OwnerReference{*owner}
 	}
 	ep.Subsets = subsets
 	if _, err := m.Clientset.CoreV1().Endpoints(ep.Namespace).Update(ctx, ep, metav1.UpdateOptions{}); err != nil {

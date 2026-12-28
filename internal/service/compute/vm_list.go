@@ -191,9 +191,8 @@ func (s *Service) SyncAllVMStates(ctx context.Context) {
 		s.enrichVMsFromCatalog(vms)
 		s.setVMListCache(tenant.ID, vms)
 		for _, vm := range vms {
-			// A VM can get a new IP when it starts, and none while it is stopped.
 			if ep := sshEndpoints[vm.Namespace+"/"+vm.Name]; ep != nil {
-				if err := s.k8s.PointVMSSHEndpoints(ctx, ep, vm.IP); err != nil {
+				if err := s.syncVMSSH(ctx, ep, vm); err != nil {
 					logger.Get().Warn("vm ssh sync", zap.String("vm", vm.Name), zap.Error(err))
 				}
 			}
