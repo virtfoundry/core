@@ -208,3 +208,22 @@ func TestCreateVPC_RejectsDuplicateNameInTenant(t *testing.T) {
 		t.Fatalf("expected 409 conflict, got %v", err)
 	}
 }
+
+func TestDeleteNetworkUsedByVMIsConflict(t *testing.T) {
+	st := store.NewMemory()
+	st.SaveVPC(&platform.VPC{ID: "v1", TenantID: "t1", Name: "v"})
+	st.SaveNetwork(&platform.Network{ID: "n1", TenantID: "t1", VPCID: "v1", Name: "n"})
+	if err := st.SaveVM(&platform.PlatformVM{ID: "vm", TenantID: "t1", Name: "vm", NICs: []platform.VMNic{{NetworkID: "n1"}}}); err != nil {
+		t.Fatal(err)
+	}
+	svc := New(st, nil)
+	for name, err := range map[string]error{
+		"network": svc.DeleteNetwork(context.Background(), "t1", "n1"),
+		"vpc":     svc.DeleteVPC(context.Background(), "t1", "v1"),
+	} {
+		var ia *iaerrors.IaaSError
+		if !errors.As(err, &ia) || ia.HTTPStatus() != http.StatusConflict {
+			t.Errorf("%s: got %v, want 409", name, err)
+		}
+	}
+}

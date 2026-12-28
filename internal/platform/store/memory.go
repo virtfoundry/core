@@ -545,6 +545,17 @@ func (m *Memory) ListVMs(tenantID string) []*platform.PlatformVM {
 	return out
 }
 
+func (m *Memory) NetworkInUse(tenantID, networkID string) (bool, error) {
+	for _, vm := range m.ListVMs(tenantID) {
+		for _, nic := range vm.NICs {
+			if nic.NetworkID == networkID {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
 func (m *Memory) DeleteVM(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
