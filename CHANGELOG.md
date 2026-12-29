@@ -28,6 +28,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning: [Se
 - With the Kubernetes store, VM reads no longer use the 20s in-process list cache, so a change made by the operator or another API replica shows on the next request. Catalog lookups now run once per distinct offering and template in a list.
 - With the Kubernetes store, `GET /vms` and `GET /vms/{name}` return the VM networks in `nics`, with `network_id`. They were missing after the deploy answer. `ip` is filled when the VM has one network. The console shows the network of each VM and the VM count of each network.
 - `DELETE /networks/{id}` and `DELETE /vpcs/{id}` answer 409 while a VM uses the network. With the Kubernetes store the check never matched, so the network was removed from under the VM. When the VMs cannot be read, the request fails and the network stays.
+- The API starts faster with a public network. It wrote every address of the IP pool again on each start, two calls per address, which took 38 seconds for 90 addresses. A larger pool could exceed the liveness probe and restart the pod in a loop. It now writes only the missing addresses.
 
 ### Changed
 
