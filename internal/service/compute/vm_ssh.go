@@ -22,10 +22,11 @@ func vmSSHOwner(vm *platform.PlatformVM) *metav1.OwnerReference {
 }
 
 // syncVMSSH sends the SSH NodePort to the current IP of the VM: it can change
-// when the VM starts, and there is none while it is stopped.
+// when the VM starts, and there is none while it is stopped. The operator does it
+// for its Instances, so there the API only hands over Endpoints it wrote before.
 func (s *Service) syncVMSSH(ctx context.Context, ep *corev1.Endpoints, vm *platform.PlatformVM) error {
 	if !s.operatorReconcile {
-		return s.k8s.PointVMSSHEndpoints(ctx, ep, vm.IP, nil)
+		return s.k8s.PointVMSSHEndpoints(ctx, ep, vm.IP)
 	}
 	// Left by an earlier VM with this name: nobody asked to expose this one.
 	leftover := ep.CreationTimestamp.Time.Before(vm.CreatedAt)
@@ -33,12 +34,7 @@ func (s *Service) syncVMSSH(ctx context.Context, ep *corev1.Endpoints, vm *platf
 		leftover = string(ep.OwnerReferences[0].UID) != vm.ID
 	}
 	if leftover {
-		return s.k8s.PointVMSSHEndpoints(ctx, ep, "", nil)
+		return s.k8s.HandOverVMSSH(ctx, ep, nil)
 	}
-	// The operator keeps the last status.ip when it cannot reconcile the
-	// Instance. POST /vms/{name}/ssh reads the live one, so leave it alone.
-	if vm.State == "Error" && vm.IP != "" {
-		return nil
-	}
-	return s.k8s.PointVMSSHEndpoints(ctx, ep, vm.IP, vmSSHOwner(vm))
+	return s.k8s.HandOverVMSSH(ctx, ep, vmSSHOwner(vm))
 }
