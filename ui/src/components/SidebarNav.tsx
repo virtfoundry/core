@@ -14,6 +14,7 @@ import {
   KeyRound as KeyRoundIcon,
   Key as KeyIcon,
   Layers as LayersIcon,
+  Split as SplitIcon,
   Tag as TagIcon,
 } from 'lucide-react';
 import clsx from 'clsx';
@@ -74,6 +75,7 @@ export const menuItems: MenuItem[] = [
     icon: NetworkIcon,
     labelKey: 'nav.network',
     items: [
+      { path: '/load-balancers', icon: SplitIcon, labelKey: 'nav.loadBalancers' },
       { path: '/networks/public', icon: GlobeIcon, labelKey: 'nav.publicNetwork' },
       { path: '/networks', icon: NetworkIcon, labelKey: 'nav.networks' },
       { path: '/vpcs', icon: BoxesIcon, labelKey: 'nav.vpcs' },

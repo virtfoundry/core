@@ -467,7 +467,7 @@ func (s *PlatformService) CreateTargetGroup(tenantID, name, protocol string, por
 	return s.lb.CreateTargetGroup(tenantID, name, protocol, port)
 }
 
-func (s *PlatformService) ListTargetGroups(tenantID string) []*platform.TargetGroup {
+func (s *PlatformService) ListTargetGroups(tenantID string) ([]*platform.TargetGroup, error) {
 	return s.lb.ListTargetGroups(tenantID)
 }
 
@@ -479,7 +479,7 @@ func (s *PlatformService) CreateLoadBalancer(ctx context.Context, tenantID, name
 	return s.lb.CreateLoadBalancer(ctx, tenantID, name, description)
 }
 
-func (s *PlatformService) ListLoadBalancers(tenantID string) []*platform.LoadBalancer {
+func (s *PlatformService) ListLoadBalancers(tenantID string) ([]*platform.LoadBalancer, error) {
 	return s.lb.ListLoadBalancers(tenantID)
 }
 
@@ -497,4 +497,8 @@ func (s *PlatformService) DeleteLBListener(ctx context.Context, tenantID, lbID, 
 
 func (s *PlatformService) RegisterLBTarget(ctx context.Context, tenantID, targetGroupID, vmID string) (*platform.LBTarget, error) {
 	return s.lb.RegisterTarget(ctx, tenantID, targetGroupID, vmID)
+}
+
+func (s *PlatformService) DeregisterLBTarget(ctx context.Context, tenantID, targetGroupID, targetID string) error {
+	return s.lb.DeregisterTarget(ctx, tenantID, targetGroupID, targetID)
 }

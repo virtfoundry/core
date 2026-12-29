@@ -111,12 +111,12 @@ type Repository interface {
 
 	SaveTargetGroup(tg *platform.TargetGroup) error
 	GetTargetGroup(id string) (*platform.TargetGroup, bool)
-	ListTargetGroups(tenantID string) []*platform.TargetGroup
+	ListTargetGroups(tenantID string) ([]*platform.TargetGroup, error)
 	DeleteTargetGroup(id string) error
 
 	SaveLoadBalancer(lb *platform.LoadBalancer) error
 	GetLoadBalancer(id string) (*platform.LoadBalancer, bool)
-	ListLoadBalancers(tenantID string) []*platform.LoadBalancer
+	ListLoadBalancers(tenantID string) ([]*platform.LoadBalancer, error)
 	DeleteLoadBalancer(id string) error
 
 	SaveLBListener(l *platform.LBListener) error

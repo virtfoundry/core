@@ -213,6 +213,8 @@ export function invalidateConnectivityFallback(queryClient: QueryClient) {
   invalidate(queryClient, queryKeys.vpcs);
   invalidate(queryClient, queryKeys.networks);
   invalidate(queryClient, queryKeys.securityGroups);
+  invalidate(queryClient, queryKeys.loadBalancers);
+  invalidate(queryClient, queryKeys.targetGroups);
   invalidate(queryClient, queryKeys.sshKeys);
   invalidate(queryClient, queryKeys.templates);
   invalidate(queryClient, queryKeys.offerings);
