@@ -38,6 +38,8 @@ type VMEvent struct {
 	State      string `json:"state,omitempty"`
 	PowerState string `json:"power_state,omitempty"`
 	IP         string `json:"ip,omitempty"`
+	// HostName is sent even when empty: a VM that stops leaves its node.
+	HostName string `json:"host_name"`
 	TenantID   string `json:"tenant_id,omitempty"`
 }
 
@@ -117,6 +119,7 @@ func PayloadFromInstance(obj *unstructured.Unstructured, tenantID string) VMEven
 		if ip, _, _ := unstructured.NestedString(obj.Object, "status", "ip"); ip != "" {
 			ev.IP = ip
 		}
+		ev.HostName, _, _ = unstructured.NestedString(obj.Object, "status", "nodeName")
 		return ev
 	}
 	ev.ID = vm.ID
@@ -124,6 +127,7 @@ func PayloadFromInstance(obj *unstructured.Unstructured, tenantID string) VMEven
 	ev.State = vm.State
 	ev.PowerState = vm.PowerState
 	ev.IP = vm.IP
+	ev.HostName = vm.HostName
 	ev.TenantID = tenantID
 	return ev
 }
@@ -205,12 +209,7 @@ func (p *InstancePublisher) OnDelete(obj interface{}) {
 }
 
 func vmEventEqual(a, b VMEvent) bool {
-	return a.ID == b.ID &&
-		a.Name == b.Name &&
-		a.State == b.State &&
-		a.PowerState == b.PowerState &&
-		a.IP == b.IP &&
-		a.TenantID == b.TenantID
+	return a == b
 }
 
 func asUnstructured(obj interface{}) *unstructured.Unstructured {

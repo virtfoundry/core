@@ -20,6 +20,10 @@ const vms = [
   vm('gpu-sandbox', 'error', '', 16, 65536, 'ubuntu-2204', 'gpu-xl', 60, { error_message: 'insufficient nvidia.com/gpu on nodes' }),
 ];
 
+['worker-01', 'worker-02', 'worker-01', '', 'worker-02'].forEach((n, i) => { vms[i].host_name = n; });
+vms.filter((v) => v.name.startsWith('batch-')).forEach((v, i) => { v.host_name = `worker-0${1 + (i % 3)}`; });
+vms.filter((v) => v.state !== 'running').forEach((v) => { v.host_name = ''; });
+
 const vpcs = [
   { id: 'vpc-prod', name: 'vpc-prod', cidr: '10.0.0.0/16', namespace: ns, state: 'Ready' },
   { id: 'vpc-dev', name: 'vpc-dev', cidr: '10.1.0.0/16', namespace: ns, state: 'Ready' },
@@ -74,7 +78,14 @@ const loadBalancers = [
   lb('api-dev', '10.0.50.111', [[8080, 'api-dev']]), lb('mqtt-lab', '', [[1883, 'mqtt']]), lb('tcp-test', '', []),
 ];
 
+const GiB = 1024 ** 3;
+const node = (name: string, cpu: number, cpuUsed: number, mem: number, memUsed: number, pods: number, count: number, blocker?: string) => ({
+  name, cpu_allocatable_millicores: cpu * 1000, cpu_reserved_millicores: cpuUsed * 1000, memory_allocatable_bytes: mem * GiB, memory_reserved_bytes: memUsed * GiB,
+  pods_allocatable: 110, pods, vms: count, cpu_manager: name !== 'worker-03', blocker,
+});
+
 const ROUTES: Record<string, unknown> = {
+  '/nodes': { nodes: [node('control-01', 8, 1.2, 32, 4, 28, 0, 'tainted'), node('worker-01', 16, 5.5, 64, 48, 61, 5), node('worker-02', 16, 3.1, 64, 28, 40, 4, 'disk_pressure'), node('worker-03', 16, 2.2, 64, 12, 35, 2)] },
   '/auth/me': { id: 'root', username: 'root', role: 'root', tenant_id: 'default' },
   '/tenants': { tenants: ['default', 'smoke', 'lab'].map((s) => ({ id: s, name: s, slug: s, namespace: `virtfoundry-tenant-${s}`, state: 'Active', created_at: ago(129600) })) },
   '/vms': { vms }, '/vpcs': { vpcs }, '/networks': { networks }, '/volumes': { volumes }, '/security-groups': { security_groups: sgs },

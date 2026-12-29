@@ -140,6 +140,15 @@ func (h *PlatformHandler) DashboardSummary(w http.ResponseWriter, r *http.Reques
 	respondJSON(w, http.StatusOK, summary)
 }
 
+func (h *PlatformHandler) ListNodes(w http.ResponseWriter, r *http.Request) {
+	nodes, err := h.svc.ListNodes(r.Context())
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	respondJSON(w, http.StatusOK, map[string]interface{}{"nodes": nodes})
+}
+
 func (h *PlatformHandler) Search(w http.ResponseWriter, r *http.Request) {
 	tid, err := h.tenantID(r)
 	if err != nil {

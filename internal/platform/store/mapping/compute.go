@@ -229,6 +229,10 @@ func InstanceFromUnstructured(obj *unstructured.Unstructured, tenantID string, r
 	if ip != "" {
 		vm.IP = ip
 	}
+	vm.HostName, err = instanceString(obj, "status", "nodeName")
+	if err != nil {
+		return nil, fieldError("status.nodeName", err)
+	}
 	errMsg, err := instanceString(obj, "status", "errorMessage")
 	if err != nil {
 		return nil, fieldError("status.errorMessage", err)

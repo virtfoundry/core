@@ -1,6 +1,8 @@
 package watch
 
 import (
+	"encoding/json"
+	"strings"
 	"sync"
 	"testing"
 
@@ -19,8 +21,8 @@ type recordedBroadcast struct {
 }
 
 type recordingHub struct {
-	mu   sync.Mutex
-	evs  []recordedBroadcast
+	mu  sync.Mutex
+	evs []recordedBroadcast
 }
 
 func (h *recordingHub) BroadcastTenant(tenantID, eventType string, payload interface{}) {
@@ -82,6 +84,16 @@ func TestPayloadFromInstance_FullSemantics(t *testing.T) {
 	}
 	if ev.TenantID != "tenant-acme" {
 		t.Fatalf("tenant_id=%q", ev.TenantID)
+	}
+
+	_ = unstructured.SetNestedField(obj.Object, "worker-01", "status", "nodeName")
+	onNode := PayloadFromInstance(obj, "tenant-acme")
+	if onNode.HostName != "worker-01" || vmEventEqual(ev, onNode) {
+		t.Fatalf("a VM that changes node must publish an event: %+v", onNode)
+	}
+	// Without the key the console keeps the node of a VM that stopped.
+	if b, _ := json.Marshal(ev); !strings.Contains(string(b), `"host_name":""`) {
+		t.Fatalf("payload without a node: %s", b)
 	}
 }
 

@@ -51,6 +51,7 @@ func TestVMNetworksAreReadBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = unstructured.SetNestedField(one.Object, "10.0.0.5", "status", "ip")
+	_ = unstructured.SetNestedField(one.Object, "worker-01", "status", "nodeName")
 	if _, err := instances.Update(ctx, one, metav1.UpdateOptions{}); err != nil {
 		t.Fatal(err)
 	}
@@ -62,6 +63,9 @@ func TestVMNetworksAreReadBack(t *testing.T) {
 	for _, vm := range repo.ListVMs(tenant.ID) {
 		if !reflect.DeepEqual(vm.NICs, want[vm.Name]) {
 			t.Fatalf("list %s: %+v, want %+v", vm.Name, vm.NICs, want[vm.Name])
+		}
+		if vm.Name == "one" && vm.HostName != "worker-01" {
+			t.Fatalf("host name: %q", vm.HostName)
 		}
 	}
 	if n := countResourceVerbs(dyn.Actions(), "networks", "list"); n != 1 {

@@ -151,6 +151,14 @@ func (s *PlatformService) populateHosts(ctx context.Context, summary *DashboardS
 	return nil
 }
 
+// ListNodes returns the capacity of every node. Without a cluster it is empty.
+func (s *PlatformService) ListNodes(ctx context.Context) ([]hypervisor.NodeCapacity, error) {
+	if s.kv == nil {
+		return []hypervisor.NodeCapacity{}, nil
+	}
+	return s.kv.ListNodeCapacity(ctx)
+}
+
 func isExpectedHostsError(err error) bool {
 	if err == nil {
 		return false

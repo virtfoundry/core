@@ -18,6 +18,7 @@ export const queryKeys = {
   vksClusters: ['platform-vks-clusters'] as const,
   vksCluster: (name: string) => ['platform-vks-cluster', name] as const,
   vksClusterSummary: (name: string) => ['platform-vks-cluster-summary', name] as const,
+  nodes: ['platform-nodes'] as const,
   offerings: ['platform-offerings'] as const,
   allOfferings: ['platform-offerings', 'all'] as const,
   templates: ['platform-templates'] as const,

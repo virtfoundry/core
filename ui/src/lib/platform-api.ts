@@ -668,6 +668,25 @@ export interface VMTemplate {
   created_at?: string;
 }
 
+/** Root only. `reserved` is the sum of pod requests, not usage. */
+export interface NodeCapacity {
+  name: string;
+  cpu_allocatable_millicores: number;
+  cpu_reserved_millicores: number;
+  memory_allocatable_bytes: number;
+  memory_reserved_bytes: number;
+  pods_allocatable: number;
+  pods: number;
+  vms: number;
+  cpu_manager: boolean;
+  /** Why no new VM lands here; absent when the node accepts them. */
+  blocker?: string;
+}
+
+export async function listNodes() {
+  return platformFetch<{ nodes: NodeCapacity[] }>('/nodes');
+}
+
 export async function listServiceOfferings() {
   const res = await platformFetch<{ service_offerings: ServiceOffering[] | null }>('/service-offerings');
   return {
