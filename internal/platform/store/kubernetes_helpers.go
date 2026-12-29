@@ -47,6 +47,11 @@ func (k *Kubernetes) upsertCluster(gvr schema.GroupVersionResource, obj *unstruc
 }
 
 func (k *Kubernetes) upsertNamespaced(gvr schema.GroupVersionResource, ns string, obj *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+	return k.upsertNamespacedIf(gvr, ns, obj, func(*unstructured.Unstructured) error { return nil })
+}
+
+// upsertNamespacedIf updates an existing object only when check accepts it.
+func (k *Kubernetes) upsertNamespacedIf(gvr schema.GroupVersionResource, ns string, obj *unstructured.Unstructured, check func(existing *unstructured.Unstructured) error) (*unstructured.Unstructured, error) {
 	ctx := k.ctx()
 	name := obj.GetName()
 	existing, err := k.dyn.Resource(gvr).Namespace(ns).Get(ctx, name, metav1.GetOptions{})
@@ -54,6 +59,9 @@ func (k *Kubernetes) upsertNamespaced(gvr schema.GroupVersionResource, ns string
 		return k.dyn.Resource(gvr).Namespace(ns).Create(ctx, obj, metav1.CreateOptions{})
 	}
 	if err != nil {
+		return nil, err
+	}
+	if err := check(existing); err != nil {
 		return nil, err
 	}
 	mapping.MergeUnstructuredSpec(existing, obj)
