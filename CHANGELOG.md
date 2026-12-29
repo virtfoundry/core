@@ -18,6 +18,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/). Versioning: [Se
 ### Fixed
 
 - The console shows the dark theme logo when the theme follows the system, which is the default. It showed the light theme logo, grey on a dark background.
+- With the Kubernetes store, reads made at the same time no longer wait for each other. The API limited itself to 5 calls per second to the cluster, so a console page could take several seconds. The limit is now 50, with bursts of 100.
 - **Security:** `DELETE /api-keys/{id}` now revokes the key. With the Kubernetes store it answered 204 and the key kept working. Keys revoked before are still listed and still valid: revoke them again.
 - **Security:** `POST /tenants` answers 409 when the slug, or a user named `<slug>-admin`, already exists. It answered 201 and replaced the password of that user. A creation that failed half way, with no admin user yet, can be repeated.
 - With the Kubernetes store, a create, update or delete that the cluster refuses now returns an error. The API answered 200, 201 or 204 for objects that were never stored, changed or deleted. The error says which object failed; the cluster detail is in the API log. A PVC or snapshot created for a record that could not be stored is removed.

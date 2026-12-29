@@ -56,6 +56,11 @@ func NewKubernetes(opts KubernetesOptions) (*Kubernetes, error) {
 		}
 	}
 
+	// The default of 5 requests per second (burst 10) makes parallel reads wait in line:
+	// one console page does more than that.
+	cfg = rest.CopyConfig(cfg)
+	cfg.QPS, cfg.Burst = 50, 100
+
 	dyn := opts.Dynamic
 	if dyn == nil {
 		dyn, err = dynamic.NewForConfig(cfg)
