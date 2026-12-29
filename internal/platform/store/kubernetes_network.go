@@ -330,10 +330,23 @@ func (k *Kubernetes) SeedIPPool(networkID, start, end string) error {
 	}
 	ns := k.networkNamespace(net)
 	netCR := k.resolveNetworkCRName(networkID)
+	// This runs on every API start: read the pool once and write only what differs.
+	list, err := k.dyn.Resource(mapping.IPAddressGVR).Namespace(ns).List(k.ctx(), metav1.ListOptions{})
+	if err != nil {
+		return fmt.Errorf("list ip addresses: %w", err)
+	}
+	networkRefs := make(map[string]string, len(list.Items))
+	for i := range list.Items {
+		networkRefs[list.Items[i].GetName()], _, _ = unstructured.NestedString(list.Items[i].Object, "spec", "networkRef", "name")
+	}
 	for addr := start; ; {
 		ip := &platform.IPAddress{ID: NewID(), NetworkID: networkID, Address: addr, Status: "available", CreatedAt: Now()}
 		obj := mapping.IPToUnstructured(ip, netCR)
-		_, _ = k.upsertNamespaced(mapping.IPAddressGVR, ns, obj)
+		if ref, ok := networkRefs[obj.GetName()]; !ok {
+			_, _ = k.dyn.Resource(mapping.IPAddressGVR).Namespace(ns).Create(k.ctx(), obj, metav1.CreateOptions{})
+		} else if ref != netCR {
+			_, _ = k.upsertNamespaced(mapping.IPAddressGVR, ns, obj)
+		}
 		if addr == end {
 			break
 		}
