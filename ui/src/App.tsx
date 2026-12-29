@@ -16,6 +16,8 @@ import { LoadBalancerCreate } from './pages/LoadBalancerCreate';
 import { LoadBalancerDetail } from './pages/LoadBalancerDetail';
 import { Snapshots } from './pages/Snapshots';
 import { VMSnapshots } from './pages/VMSnapshots';
+import { NetworkMap } from './pages/NetworkMap';
+import { Nodes } from './pages/Nodes';
 import { Tenants } from './pages/Tenants';
 import { Offerings } from './pages/Offerings';
 import { VPCs } from './pages/VPCs';
@@ -94,6 +96,7 @@ export default function App() {
                   <Route index element={<Navigate to="/dashboard" replace />} />
                   <Route path="dashboard" element={<Dashboard />} />
                   <Route path="tenants" element={<Tenants />} />
+                  <Route path="nodes" element={<Nodes />} />
                   <Route path="offerings" element={<Offerings />} />
                   <Route path="vms" element={<VMs />} />
                   <Route path="vms/:name" element={<VMDetail />} />
@@ -104,6 +107,7 @@ export default function App() {
                   <Route path="volumes" element={<Volumes />} />
                   <Route path="vpcs" element={<VPCs />} />
                   <Route path="networks/public" element={<PublicNetwork />} />
+                  <Route path="networks/map" element={<NetworkMap />} />
                   <Route path="networks" element={<Networks />} />
                   <Route path="security-groups" element={<SecurityGroups />} />
                   <Route path="load-balancers" element={<LoadBalancers />} />

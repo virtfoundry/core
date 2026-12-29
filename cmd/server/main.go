@@ -287,6 +287,7 @@ func main() {
 
 	rootOnly := protected.NewRoute().Subrouter()
 	rootOnly.Use(middleware.RequireRoot)
+	rootOnly.HandleFunc("/nodes", platformHandler.ListNodes).Methods("GET")
 	rootOnly.HandleFunc("/tenants", platformHandler.ListTenants).Methods("GET")
 	rootOnly.HandleFunc("/tenants", platformHandler.CreateTenant).Methods("POST")
 	rootOnly.HandleFunc("/tenants/{id}", platformHandler.DeleteTenant).Methods("DELETE")
