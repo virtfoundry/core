@@ -56,10 +56,29 @@ const clusters = [
   { name: 'e2e-disposable', tenant_id: 'default', namespace: ns, kubernetes_version: 'v1.36.5', workers: { count: 1, template_ref: { name: 'node-1-36-5' }, offering_ref: { name: 'medium' }, network_ref: { name: 'vks-lab' } }, phase: 'Provisioning', ready_workers: 0, created_at: ago(5) },
 ];
 
+const group = (name: string, port: number, targets: string[]) => ({
+  id: `tg-${name}`, name, protocol: 'tcp', port, state: 'Active', created_at: ago(8000),
+  targets: targets.map((v) => ({ id: `${name}-${v}`, target_group_id: `tg-${name}`, vm_id: `vm-${v}`, ip: vms.find((x) => x.name === v)?.ip ?? '', port })),
+});
+const targetGroups = [
+  group('web-https', 8443, ['web-prod-01', 'web-prod-02']), group('web-http', 8080, ['web-prod-01', 'web-prod-02']), group('db-read', 5432, []),
+  group('api-dev', 8080, ['batch-worker-2', 'batch-worker-3', 'batch-worker-5']), group('mqtt', 1883, ['batch-worker-6']),
+];
+targetGroups[1].targets[1].ip = '10.0.1.99'; // registered before the VM got its current IP
+const lb = (name: string, vip: string, ports: [number, string][], description = '') => ({
+  id: `lb-${name}`, name, description, namespace: ns, service_name: `lb-${name}`, vip, state: vip ? 'Active' : 'Creating', created_at: ago(8000),
+  listeners: ports.map(([port, g]) => ({ id: `${name}-${port}`, load_balancer_id: `lb-${name}`, protocol: 'tcp', port, target_group_id: `tg-${g}` })),
+});
+const loadBalancers = [
+  lb('web-public', '10.0.50.110', [[443, 'web-https'], [80, 'web-http'], [5432, 'db-read']], 'Production site'),
+  lb('api-dev', '10.0.50.111', [[8080, 'api-dev']]), lb('mqtt-lab', '', [[1883, 'mqtt']]), lb('tcp-test', '', []),
+];
+
 const ROUTES: Record<string, unknown> = {
   '/auth/me': { id: 'root', username: 'root', role: 'root', tenant_id: 'default' },
   '/tenants': { tenants: ['default', 'smoke', 'lab'].map((s) => ({ id: s, name: s, slug: s, namespace: `virtfoundry-tenant-${s}`, state: 'Active', created_at: ago(129600) })) },
   '/vms': { vms }, '/vpcs': { vpcs }, '/networks': { networks }, '/volumes': { volumes }, '/security-groups': { security_groups: sgs },
+  '/load-balancers': { load_balancers: loadBalancers }, '/target-groups': { target_groups: targetGroups },
   '/snapshots': { snapshots: [{ id: 's1', name: 'pgdata-0930', volume_id: 'v1', state: 'Ready', created_at: ago(23040), tags: ['prod', 'backup'] }] },
   '/vm-snapshots': { vm_snapshots: [{ id: 'vs1', name: 'db-primary-0930', vm_id: 'vm-db-primary', vm_name: 'db-primary', phase: 'Succeeded', namespace: ns, created_at: ago(23040), tags: ['before-upgrade'] }] },
   '/ssh-keys': { ssh_keys: sshKeys }, '/service-offerings': { service_offerings: offerings }, '/vm-templates': { vm_templates: templates },

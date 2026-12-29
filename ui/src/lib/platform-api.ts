@@ -121,6 +121,44 @@ export interface SecurityGroup {
   created_at?: string;
 }
 
+export interface LBListener {
+  id: string;
+  load_balancer_id: string;
+  protocol: string;
+  port: number;
+  /** Empty when the target group no longer exists. */
+  target_group_id: string;
+}
+
+export interface LoadBalancer {
+  id: string;
+  name: string;
+  description?: string;
+  namespace: string;
+  service_name: string;
+  vip?: string;
+  state: string;
+  listeners?: LBListener[];
+  created_at?: string;
+}
+
+export interface LBTarget {
+  id: string;
+  target_group_id: string;
+  vm_id: string;
+  ip: string;
+  port: number;
+}
+
+export interface TargetGroup {
+  id: string;
+  name: string;
+  protocol: string;
+  port: number;
+  targets?: LBTarget[];
+  created_at?: string;
+}
+
 export interface Snapshot {
   id: string;
   name: string;
@@ -459,6 +497,58 @@ export async function updateSecurityGroup(id: string, data: {
 
 export async function deleteSecurityGroup(id: string) {
   return platformFetch<{ success: boolean }>(`/security-groups/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export async function listLoadBalancers() {
+  const res = await platformFetch<{ load_balancers: LoadBalancer[] | null }>('/load-balancers');
+  return { load_balancers: res.load_balancers ?? [] };
+}
+
+export async function createLoadBalancer(data: { name: string; description?: string }) {
+  return platformFetch<{ load_balancer: LoadBalancer }>('/load-balancers', { method: 'POST', body: JSON.stringify(data) });
+}
+
+export async function deleteLoadBalancer(id: string) {
+  return platformFetch(`/load-balancers/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export async function createLBListener(lbId: string, data: { port: number; target_group_id: string }) {
+  return platformFetch<{ listener: LBListener }>(`/load-balancers/${encodeURIComponent(lbId)}/listeners`, {
+    method: 'POST',
+    body: JSON.stringify({ protocol: 'tcp', ...data }),
+  });
+}
+
+export async function deleteLBListener(lbId: string, listenerId: string) {
+  return platformFetch(`/load-balancers/${encodeURIComponent(lbId)}/listeners/${encodeURIComponent(listenerId)}`, { method: 'DELETE' });
+}
+
+export async function listTargetGroups() {
+  const res = await platformFetch<{ target_groups: TargetGroup[] | null }>('/target-groups');
+  return { target_groups: res.target_groups ?? [] };
+}
+
+export async function createTargetGroup(data: { name: string; port: number }) {
+  return platformFetch<{ target_group: TargetGroup }>('/target-groups', {
+    method: 'POST',
+    body: JSON.stringify({ protocol: 'tcp', ...data }),
+  });
+}
+
+export async function deleteTargetGroup(id: string) {
+  return platformFetch(`/target-groups/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+/** Registering a VM that is already in the group refreshes its IP. */
+export async function registerTarget(groupId: string, vmId: string) {
+  return platformFetch<{ target: LBTarget }>(`/target-groups/${encodeURIComponent(groupId)}/targets`, {
+    method: 'POST',
+    body: JSON.stringify({ vm_id: vmId }),
+  });
+}
+
+export async function deregisterTarget(groupId: string, targetId: string) {
+  return platformFetch(`/target-groups/${encodeURIComponent(groupId)}/targets/${encodeURIComponent(targetId)}`, { method: 'DELETE' });
 }
 
 export async function listSnapshots() {

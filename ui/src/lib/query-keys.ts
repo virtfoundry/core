@@ -12,6 +12,8 @@ export const queryKeys = {
   vpcs: ['platform-vpcs'] as const,
   networks: ['platform-networks'] as const,
   securityGroups: ['platform-sgs'] as const,
+  loadBalancers: ['platform-load-balancers'] as const,
+  targetGroups: ['platform-target-groups'] as const,
   sshKeys: ['platform-ssh-keys'] as const,
   vksClusters: ['platform-vks-clusters'] as const,
   vksCluster: (name: string) => ['platform-vks-cluster', name] as const,

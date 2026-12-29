@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/virtfoundry/core/internal/platform"
+	"github.com/virtfoundry/core/internal/platform/store/mapping"
 	"github.com/google/uuid"
 )
 
@@ -759,6 +760,11 @@ func (m *Memory) DeleteSSHKeyPair(id string) error {
 func (m *Memory) SaveTargetGroup(tg *platform.TargetGroup) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	for _, cur := range m.targetGroups {
+		if cur.ID != tg.ID && cur.TenantID == tg.TenantID && mapping.TGCRName(cur.Name) == mapping.TGCRName(tg.Name) {
+			return errNameTaken("target group", cur.Name)
+		}
+	}
 	m.targetGroups[tg.ID] = tg
 	return nil
 }
@@ -770,16 +776,22 @@ func (m *Memory) GetTargetGroup(id string) (*platform.TargetGroup, bool) {
 	return tg, ok
 }
 
-func (m *Memory) ListTargetGroups(tenantID string) []*platform.TargetGroup {
+func (m *Memory) ListTargetGroups(tenantID string) ([]*platform.TargetGroup, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	var out []*platform.TargetGroup
 	for _, tg := range m.targetGroups {
 		if tg.TenantID == tenantID {
-			out = append(out, tg)
+			c := *tg
+			for _, t := range m.lbTargets {
+				if t.TargetGroupID == tg.ID {
+					c.Targets = append(c.Targets, t)
+				}
+			}
+			out = append(out, &c)
 		}
 	}
-	return out
+	return out, nil
 }
 
 func (m *Memory) DeleteTargetGroup(id string) error {
@@ -792,6 +804,11 @@ func (m *Memory) DeleteTargetGroup(id string) error {
 func (m *Memory) SaveLoadBalancer(lb *platform.LoadBalancer) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	for _, cur := range m.loadBalancers {
+		if cur.ID != lb.ID && cur.TenantID == lb.TenantID && mapping.LBCRName(cur.Name) == mapping.LBCRName(lb.Name) {
+			return errNameTaken("load balancer", cur.Name)
+		}
+	}
 	m.loadBalancers[lb.ID] = lb
 	return nil
 }
@@ -803,16 +820,22 @@ func (m *Memory) GetLoadBalancer(id string) (*platform.LoadBalancer, bool) {
 	return lb, ok
 }
 
-func (m *Memory) ListLoadBalancers(tenantID string) []*platform.LoadBalancer {
+func (m *Memory) ListLoadBalancers(tenantID string) ([]*platform.LoadBalancer, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	var out []*platform.LoadBalancer
 	for _, lb := range m.loadBalancers {
 		if lb.TenantID == tenantID {
-			out = append(out, lb)
+			c := *lb
+			for _, l := range m.lbListeners {
+				if l.LoadBalancerID == lb.ID {
+					c.Listeners = append(c.Listeners, l)
+				}
+			}
+			out = append(out, &c)
 		}
 	}
-	return out
+	return out, nil
 }
 
 func (m *Memory) DeleteLoadBalancer(id string) error {
@@ -825,6 +848,11 @@ func (m *Memory) DeleteLoadBalancer(id string) error {
 func (m *Memory) SaveLBListener(l *platform.LBListener) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	for _, cur := range m.lbListeners {
+		if cur.ID != l.ID && cur.LoadBalancerID == l.LoadBalancerID && samePort(cur, l) {
+			return errPortTaken(l)
+		}
+	}
 	m.lbListeners[l.ID] = l
 	return nil
 }

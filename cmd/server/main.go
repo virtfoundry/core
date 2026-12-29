@@ -278,6 +278,7 @@ func main() {
 	protected.HandleFunc("/target-groups", platformHandler.CreateTargetGroup).Methods("POST")
 	protected.HandleFunc("/target-groups/{id}", platformHandler.DeleteTargetGroup).Methods("DELETE")
 	protected.HandleFunc("/target-groups/{id}/targets", platformHandler.RegisterLBTarget).Methods("POST")
+	protected.HandleFunc("/target-groups/{id}/targets/{target_id}", platformHandler.DeregisterLBTarget).Methods("DELETE")
 	protected.HandleFunc("/load-balancers", platformHandler.ListLoadBalancers).Methods("GET")
 	protected.HandleFunc("/load-balancers", platformHandler.CreateLoadBalancer).Methods("POST")
 	protected.HandleFunc("/load-balancers/{id}", platformHandler.DeleteLoadBalancer).Methods("DELETE")

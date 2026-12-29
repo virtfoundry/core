@@ -13,7 +13,12 @@ func (h *PlatformHandler) ListTargetGroups(w http.ResponseWriter, r *http.Reques
 		respondError(w, err)
 		return
 	}
-	respondJSON(w, http.StatusOK, map[string]interface{}{"target_groups": h.svc.ListTargetGroups(tid)})
+	list, err := h.svc.ListTargetGroups(tid)
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	respondJSON(w, http.StatusOK, map[string]interface{}{"target_groups": list})
 }
 
 func (h *PlatformHandler) CreateTargetGroup(w http.ResponseWriter, r *http.Request) {
@@ -59,7 +64,12 @@ func (h *PlatformHandler) ListLoadBalancers(w http.ResponseWriter, r *http.Reque
 		respondError(w, err)
 		return
 	}
-	respondJSON(w, http.StatusOK, map[string]interface{}{"load_balancers": h.svc.ListLoadBalancers(tid)})
+	list, err := h.svc.ListLoadBalancers(tid)
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	respondJSON(w, http.StatusOK, map[string]interface{}{"load_balancers": list})
 }
 
 func (h *PlatformHandler) CreateLoadBalancer(w http.ResponseWriter, r *http.Request) {
@@ -156,4 +166,18 @@ func (h *PlatformHandler) RegisterLBTarget(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	respondJSON(w, http.StatusCreated, map[string]interface{}{"target": target})
+}
+
+func (h *PlatformHandler) DeregisterLBTarget(w http.ResponseWriter, r *http.Request) {
+	tid, err := h.tenantID(r)
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	vars := mux.Vars(r)
+	if err := h.svc.DeregisterLBTarget(r.Context(), tid, vars["id"], vars["target_id"]); err != nil {
+		respondError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
