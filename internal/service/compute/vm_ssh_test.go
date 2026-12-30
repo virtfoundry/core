@@ -17,16 +17,27 @@ import (
 )
 
 // The SSH NodePort must follow the VM: its IP changes on stop/start, and the
-// old one can go to another VM.
+// old one can go to another VM. Without the operator the API sends it there.
 func TestVMSSHFollowsVM(t *testing.T) {
 	const ns = "virtfoundry-tenant-t1"
 	ctx := context.Background()
 	mem := store.NewMemory()
 	mem.SaveTenant(&platform.Tenant{ID: "t1", Slug: "t1", Namespace: ns})
 	cs := kubefake.NewSimpleClientset()
-	s := &Service{
-		store: mem, k8s: &platformk8s.Manager{Clientset: cs},
-		operatorReconcile: true, vmStates: map[vmStateKey]string{},
+	s := &Service{store: mem, k8s: &platformk8s.Manager{Clientset: cs}}
+	sync := func() {
+		t.Helper()
+		eps, err := s.k8s.ListVMSSHEndpoints(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, vm := range mem.ListVMs("t1") {
+			if ep := eps[vm.Namespace+"/"+vm.Name]; ep != nil {
+				if err := s.syncVMSSH(ctx, ep, vm); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
 	}
 	setIP := func(name, ip string) {
 		t.Helper()
@@ -57,17 +68,17 @@ func TestVMSSHFollowsVM(t *testing.T) {
 	if _, err := s.k8s.EnsureVMSSHService(ctx, ns, "web", "10.0.0.30", 30022, nil); err != nil {
 		t.Fatal(err)
 	}
-	s.SyncAllVMStates(ctx)
+	sync()
 	wantIP("stale before the API started", "10.0.0.31")
 	setIP("web", "")
-	s.SyncAllVMStates(ctx)
+	sync()
 	wantIP("stopped", "")
 	setIP("web", "10.0.0.32")
-	s.SyncAllVMStates(ctx)
+	sync()
 	wantIP("started with a new IP", "10.0.0.32")
 
 	writes := len(cs.Actions())
-	s.SyncAllVMStates(ctx)
+	sync()
 	for _, a := range cs.Actions()[writes:] {
 		if a.GetVerb() != "list" {
 			t.Fatalf("nothing changed, unexpected call: %v", a)
@@ -76,16 +87,6 @@ func TestVMSSHFollowsVM(t *testing.T) {
 	if eps, _ := cs.CoreV1().Endpoints(ns).List(ctx, metav1.ListOptions{}); len(eps.Items) != 1 {
 		t.Fatalf("a VM without SSH exposure got endpoints: %+v", eps.Items)
 	}
-
-	// The operator could not reconcile the Instance: status.ip is stale, and
-	// POST /vms/{name}/ssh has just used the live one.
-	vm, _ := mem.GetVMByName("t1", "web")
-	vm.State = "Error"
-	if _, err := s.k8s.EnsureVMSSHService(ctx, ns, "web", "10.0.0.33", 30022, vmSSHOwner(vm)); err != nil {
-		t.Fatal(err)
-	}
-	s.SyncAllVMStates(ctx)
-	wantIP("stale status", "10.0.0.33")
 
 	// A user service that happens to be called other-ssh is not ours to delete.
 	if _, err := cs.CoreV1().Services(ns).Create(ctx, &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: "other-ssh"}}, metav1.CreateOptions{}); err != nil {
@@ -107,9 +108,10 @@ func TestVMSSHFollowsVM(t *testing.T) {
 	}
 }
 
-// With the operator, the Instance owns the exposure, and a VM never inherits
-// the one an earlier VM with its name left behind.
-func TestVMSSHOwnedByInstance(t *testing.T) {
+// With the operator, the Instance owns the exposure and the operator decides where
+// it goes: the API only hands over what it wrote before. A VM never inherits the
+// exposure an earlier VM with its name left behind.
+func TestVMSSHHandedOverToOperator(t *testing.T) {
 	const ns = "virtfoundry-tenant-t1"
 	ctx := context.Background()
 	created := time.Now().Truncate(time.Second)
@@ -119,25 +121,28 @@ func TestVMSSHOwnedByInstance(t *testing.T) {
 	for name, tc := range map[string]struct {
 		exposed    time.Time
 		owners     []metav1.OwnerReference
-		wantIP     string
+		state      string
 		wantOwners []metav1.OwnerReference
 	}{
-		"exposed before owners were set": {created, nil, "10.0.0.31", owner("vm-1")},
-		"same owner":                     {created, owner("vm-1"), "10.0.0.31", owner("vm-1")},
-		"older than the VM":              {created.Add(-time.Second), nil, "", nil},
-		"owned by the earlier VM":        {created, owner("vm-0"), "", owner("vm-0")},
+		"exposed before owners were set": {created, nil, "Running", owner("vm-1")},
+		"same owner":                     {created, owner("vm-1"), "Running", owner("vm-1")},
+		"older than the VM":              {created.Add(-time.Second), nil, "Running", nil},
+		"owned by the earlier VM":        {created, owner("vm-0"), "Running", owner("vm-0")},
+		// The VM can still run, and the operator knows its live IP.
+		"instance in error": {created, owner("vm-1"), "Error", owner("vm-1")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			mem := store.NewMemory()
 			mem.SaveTenant(&platform.Tenant{ID: "t1", Slug: "t1", Namespace: ns})
-			if err := mem.SaveVM(&platform.PlatformVM{ID: "vm-1", TenantID: "t1", Name: "web", Namespace: ns, IP: "10.0.0.31", CreatedAt: created}); err != nil {
+			if err := mem.SaveVM(&platform.PlatformVM{ID: "vm-1", TenantID: "t1", Name: "web", Namespace: ns, IP: "10.0.0.31", State: tc.state, CreatedAt: created}); err != nil {
 				t.Fatal(err)
 			}
 			meta := metav1.ObjectMeta{
 				Name: "web-ssh", Namespace: ns, Labels: map[string]string{platformk8s.LabelVMSSH: "web"},
 				CreationTimestamp: metav1.NewTime(tc.exposed), OwnerReferences: tc.owners,
 			}
-			cs := kubefake.NewSimpleClientset(&corev1.Service{ObjectMeta: meta}, &corev1.Endpoints{ObjectMeta: meta, Subsets: []corev1.EndpointSubset{{
+			ports := corev1.ServiceSpec{Ports: []corev1.ServicePort{{Name: "ssh", Port: 22, NodePort: 30022}}}
+			cs := kubefake.NewSimpleClientset(&corev1.Service{ObjectMeta: meta, Spec: ports}, &corev1.Endpoints{ObjectMeta: meta, Subsets: []corev1.EndpointSubset{{
 				Addresses: []corev1.EndpointAddress{{IP: "10.0.0.30"}},
 			}}})
 			s := &Service{
@@ -145,24 +150,30 @@ func TestVMSSHOwnedByInstance(t *testing.T) {
 				operatorReconcile: true, vmStates: map[vmStateKey]string{},
 			}
 			s.SyncAllVMStates(ctx)
-			ep, err := cs.CoreV1().Endpoints(ns).Get(ctx, "web-ssh", metav1.GetOptions{})
-			if err != nil {
-				t.Fatal(err)
+			if _, err := cs.CoreV1().Endpoints(ns).Get(ctx, "web-ssh", metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+				t.Errorf("endpoints kept: %v", err)
 			}
 			svc, err := cs.CoreV1().Services(ns).Get(ctx, "web-ssh", metav1.GetOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
-			ip := ""
-			if len(ep.Subsets) > 0 {
-				ip = ep.Subsets[0].Addresses[0].IP
-			}
-			if ip != tc.wantIP {
-				t.Errorf("endpoint IP = %q, want %q", ip, tc.wantIP)
-			}
-			if !reflect.DeepEqual(ep.OwnerReferences, tc.wantOwners) || !reflect.DeepEqual(svc.OwnerReferences, tc.wantOwners) {
-				t.Errorf("owners: endpoints %v, service %v, want %v", ep.OwnerReferences, svc.OwnerReferences, tc.wantOwners)
+			if !reflect.DeepEqual(svc.OwnerReferences, tc.wantOwners) || svc.Spec.Ports[0].NodePort != 30022 {
+				t.Errorf("service = %v %v, want owners %v", svc.OwnerReferences, svc.Spec.Ports, tc.wantOwners)
 			}
 		})
+	}
+}
+
+func TestExposeSSHLeavesEndpointsToOperator(t *testing.T) {
+	const ns = "virtfoundry-tenant-t1"
+	ctx := context.Background()
+	cs := kubefake.NewSimpleClientset()
+	m := &platformk8s.Manager{Clientset: cs}
+	vm := &platform.PlatformVM{ID: "vm-1", Name: "web", Namespace: ns}
+	if port, err := m.EnsureVMSSHService(ctx, ns, "web", "10.0.0.30", 30022, vmSSHOwner(vm)); err != nil || port != 30022 {
+		t.Fatalf("port = %d, %v", port, err)
+	}
+	if eps, _ := cs.CoreV1().Endpoints(ns).List(ctx, metav1.ListOptions{}); len(eps.Items) != 0 {
+		t.Fatalf("endpoints = %+v", eps.Items)
 	}
 }

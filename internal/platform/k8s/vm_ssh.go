@@ -16,8 +16,9 @@ const (
 	LabelVMSSH = branding.LabelVMSSH
 )
 
-// EnsureVMSSHService exposes guest SSH via NodePort targeting the VM pod network IP.
-// With an owner, Kubernetes removes the exposure once the owner is gone.
+// EnsureVMSSHService exposes guest SSH via NodePort. With an owner, the operator
+// decides where the port goes and Kubernetes removes it once the owner is gone.
+// Without one, it goes to vmIP.
 func (m *Manager) EnsureVMSSHService(ctx context.Context, ns, vmName, vmIP string, nodePort int32, owner *metav1.OwnerReference) (int32, error) {
 	var owners []metav1.OwnerReference
 	if owner != nil {
@@ -59,13 +60,15 @@ func (m *Manager) EnsureVMSSHService(ctx context.Context, ns, vmName, vmIP strin
 			return 0, fmt.Errorf("create ssh service: %w", err)
 		}
 	}
-	ep := &corev1.Endpoints{
-		ObjectMeta: metav1.ObjectMeta{Name: svcName, Namespace: ns, Labels: labels, OwnerReferences: owners},
-		Subsets:    vmSSHSubsets(vmIP),
-	}
-	if _, err := m.Clientset.CoreV1().Endpoints(ns).Update(ctx, ep, metav1.UpdateOptions{}); err != nil {
-		if _, err2 := m.Clientset.CoreV1().Endpoints(ns).Create(ctx, ep, metav1.CreateOptions{}); err2 != nil {
-			return 0, fmt.Errorf("upsert ssh endpoints: %w", err2)
+	if owner == nil {
+		ep := &corev1.Endpoints{
+			ObjectMeta: metav1.ObjectMeta{Name: svcName, Namespace: ns, Labels: labels},
+			Subsets:    vmSSHSubsets(vmIP),
+		}
+		if _, err := m.Clientset.CoreV1().Endpoints(ns).Update(ctx, ep, metav1.UpdateOptions{}); err != nil {
+			if _, err2 := m.Clientset.CoreV1().Endpoints(ns).Create(ctx, ep, metav1.CreateOptions{}); err2 != nil {
+				return 0, fmt.Errorf("upsert ssh endpoints: %w", err2)
+			}
 		}
 	}
 	out, err := m.Clientset.CoreV1().Services(ns).Get(ctx, svcName, metav1.GetOptions{})
@@ -105,14 +108,23 @@ func (m *Manager) ListVMSSHEndpoints(ctx context.Context) (map[string]*corev1.En
 }
 
 // PointVMSSHEndpoints sends SSH traffic to vmIP, or nowhere when it is empty.
-// A given owner is recorded on an exposure that has none.
-func (m *Manager) PointVMSSHEndpoints(ctx context.Context, ep *corev1.Endpoints, vmIP string, owner *metav1.OwnerReference) error {
+func (m *Manager) PointVMSSHEndpoints(ctx context.Context, ep *corev1.Endpoints, vmIP string) error {
 	subsets := vmSSHSubsets(vmIP)
-	adopt := owner != nil && len(ep.OwnerReferences) == 0
-	if !adopt && equality.Semantic.DeepEqual(ep.Subsets, subsets) {
+	if equality.Semantic.DeepEqual(ep.Subsets, subsets) {
 		return nil
 	}
-	if adopt {
+	ep.Subsets = subsets
+	if _, err := m.Clientset.CoreV1().Endpoints(ep.Namespace).Update(ctx, ep, metav1.UpdateOptions{}); err != nil {
+		return fmt.Errorf("update ssh endpoints: %w", err)
+	}
+	return nil
+}
+
+// HandOverVMSSH leaves an SSH exposure to the operator: it removes the Endpoints
+// written by the API. A given owner is first recorded on a Service that has none,
+// because the operator ignores those.
+func (m *Manager) HandOverVMSSH(ctx context.Context, ep *corev1.Endpoints, owner *metav1.OwnerReference) error {
+	if owner != nil && len(ep.OwnerReferences) == 0 {
 		svc, err := m.Clientset.CoreV1().Services(ep.Namespace).Get(ctx, ep.Name, metav1.GetOptions{})
 		if err != nil {
 			return fmt.Errorf("get ssh service: %w", err)
@@ -121,11 +133,9 @@ func (m *Manager) PointVMSSHEndpoints(ctx context.Context, ep *corev1.Endpoints,
 		if _, err := m.Clientset.CoreV1().Services(ep.Namespace).Update(ctx, svc, metav1.UpdateOptions{}); err != nil {
 			return fmt.Errorf("update ssh service: %w", err)
 		}
-		ep.OwnerReferences = []metav1.OwnerReference{*owner}
 	}
-	ep.Subsets = subsets
-	if _, err := m.Clientset.CoreV1().Endpoints(ep.Namespace).Update(ctx, ep, metav1.UpdateOptions{}); err != nil {
-		return fmt.Errorf("update ssh endpoints: %w", err)
+	if err := m.Clientset.CoreV1().Endpoints(ep.Namespace).Delete(ctx, ep.Name, metav1.DeleteOptions{}); err != nil && !errors.IsNotFound(err) {
+		return fmt.Errorf("delete ssh endpoints: %w", err)
 	}
 	return nil
 }
