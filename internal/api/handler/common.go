@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/virtfoundry/core/internal/auth"
 	iaerrors "github.com/virtfoundry/core/internal/pkg/errors"
 )
 
@@ -36,6 +37,9 @@ func respondError(w http.ResponseWriter, err error) {
 		strings.Contains(msg, "required") || strings.Contains(msg, "overlaps") ||
 		strings.Contains(msg, "must be") {
 		status = http.StatusBadRequest
+	}
+	if msg == auth.ErrForbidden.Error() {
+		status = http.StatusForbidden
 	}
 	respondJSON(w, status, map[string]string{"error": msg})
 }

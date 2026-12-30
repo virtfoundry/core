@@ -21,16 +21,16 @@ func (s *Service) validateUnattachedVolume(tenantID, volumeID string) (*platform
 	return vol, nil
 }
 
-func (s *Service) markVolumeAttached(vol *platform.Volume, vm *platform.PlatformVM) {
+func (s *Service) markVolumeAttached(vol *platform.Volume, vm *platform.PlatformVM) error {
 	vol.VMID = vm.ID
 	vol.State = "attached"
-	s.store.SaveVolume(vol)
+	return s.store.SaveVolume(vol)
 }
 
-func (s *Service) markVolumeDetached(vol *platform.Volume) {
+func (s *Service) markVolumeDetached(vol *platform.Volume) error {
 	vol.VMID = ""
 	vol.State = "ready"
-	s.store.SaveVolume(vol)
+	return s.store.SaveVolume(vol)
 }
 
 func (s *Service) vmDiskBus(ctx context.Context, ns, vmName string) string {
@@ -77,7 +77,9 @@ func (s *Service) AttachVolumeToVM(ctx context.Context, tenantID, vmName, volume
 	if err := kv.AttachVolumeToVM(ctx, vmName, vol.PVCName, bus); err != nil {
 		return nil, err
 	}
-	s.markVolumeAttached(vol, vm)
+	if err := s.markVolumeAttached(vol, vm); err != nil {
+		return nil, err
+	}
 	return vol, nil
 }
 
@@ -101,12 +103,17 @@ func (s *Service) DetachVolumeFromVM(ctx context.Context, tenantID, vmName, volu
 	if err := kv.DetachVolumeFromVM(ctx, vmName, vol.PVCName); err != nil {
 		return nil, err
 	}
-	s.markVolumeDetached(vol)
+	if err := s.markVolumeDetached(vol); err != nil {
+		return nil, err
+	}
 	return vol, nil
 }
 
-func (s *Service) releaseVolumesForVM(tenantID, vmID string) {
+func (s *Service) releaseVolumesForVM(tenantID, vmID string) error {
 	for _, vol := range s.store.ListVolumesByVMID(tenantID, vmID) {
-		s.markVolumeDetached(vol)
+		if err := s.markVolumeDetached(vol); err != nil {
+			return err
+		}
 	}
+	return nil
 }

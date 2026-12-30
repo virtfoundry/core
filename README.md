@@ -17,7 +17,7 @@ Leaving Proxmox (or avoiding raw KubeVirt YAML)? Start with [Why VirtFoundry](ht
 ## Key features
 
 - **Multi-tenancy** — isolated namespaces per tenant
-- **Networking** — VPCs, private subnets, optional public IP pool, security groups (NetworkPolicy), L4 load balancers (VIP, listener, target group)
+- **Networking** — VPCs, private subnets, optional public IP pool, security groups (stored as NetworkPolicy; not enforced on VM networks yet), L4 load balancers (VIP, listener, target group)
 - **Compute** — KubeVirt VMs, templates, offerings, VM snapshots, noVNC console
 - **Storage** — PVC volumes; volume snapshots (CSI `VolumeSnapshot` required — not `local-path`)
 - **IAM** — users, roles, API keys (`vfd_live_...`)
@@ -90,7 +90,7 @@ Requires `KUBECONFIG` pointing at a cluster with `virtfoundry.io` CRDs installed
 
 See [docs/superpowers/specs/2026-09-01-crd-operator-design.md](docs/superpowers/specs/2026-09-01-crd-operator-design.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-**gRPC spike (experimental):** `InstanceService` behind cmux on the same `:8080` as REST — see [docs/GRPC-SPIKE.md](docs/GRPC-SPIKE.md). REST remains canonical for UI/TF; set `VIRTFOUNDRY_GRPC=0` to disable.
+**gRPC spike (experimental):** `InstanceService` behind cmux on the same `:8080` as REST — see [docs/GRPC-SPIKE.md](docs/GRPC-SPIKE.md). REST remains canonical for UI/TF; disabled by default; set `VIRTFOUNDRY_GRPC=1` to enable.
 
 ## Documentation
 

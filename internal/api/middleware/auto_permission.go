@@ -9,6 +9,7 @@ import (
 
 var resourcePermMap = map[string]string{
 	"tenants":           "tenants",
+	"nodes":             "nodes", // the route also has RequireRoot
 	"users":             "users",
 	"roles":             "users",
 	"api-keys":          "users",

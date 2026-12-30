@@ -13,6 +13,13 @@ LoadBalancer          → VIP (MetalLB LoadBalancer Service)
               └── Target → VM (public and/or private NIC IP when reachable)
 ```
 
+## State (since the LoadBalancer CRD)
+
+The API writes `LoadBalancer` (listeners inline) and `TargetGroup` (targets inline) CRs in the tenant
+namespace. The operator reconciles a `LoadBalancer` into a `type=LoadBalancer` Service `lb-<name>` and one
+EndpointSlice per listener, and reports `status.phase` and `status.vip`. The API no longer creates Services or
+Endpoints, so any API replica serves the same state. `GET` shows `Creating` until the VIP is assigned.
+
 ## Why AWS-style
 
 | Concern | CloudStack-like | AWS-style (chosen) |
@@ -60,7 +67,7 @@ Create LB → create empty `Service` type LoadBalancer → persist VIP from `.st
 1. Domain models + Memory/kubernetes store — **done** (homelab uses CRD ephemeral store)
 2. `k8s.Manager`: EnsureLBService / SyncLBEndpoints / DeleteLB — **done**
 3. Service layer + HTTP handlers — **done** (create/list/delete LB, listeners, target groups, register target)
-4. UI: Load Balancers + Target Groups (PageTable pattern) — pending
+4. UI: Load Balancers + Target Groups (PageTable pattern): list, detail and create pages
 5. Enforce `reservedRanges` when seeding VM IP pools — pending
 6. Homelab E2E + Features guide — **E2E** `scripts/e2e/test-load-balancer.sh` passes (create TG/LB/listener + cleanup)
 

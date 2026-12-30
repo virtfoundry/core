@@ -14,7 +14,8 @@ import { OverflowMenu } from '../components/OverflowMenu';
 import { StatusBadge } from '../components/StatusBadge';
 import { queryKeys } from '../lib/query-keys';
 import { useNeedsTenant } from '../store/hooks';
-import { useI18n, type TranslationKey } from '../lib/i18n';
+import { useI18n } from '../lib/i18n';
+import type { TranslationKey } from '../lib/i18n';
 import {
   POLL_WS_HEALTHY_SLOW_MS,
   realtimePollInterval,

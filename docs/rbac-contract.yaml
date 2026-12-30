@@ -42,7 +42,7 @@ rules:
     verbs: [get, create, update, delete]
   - apiGroup: ""
     resource: endpoints
-    verbs: [create, update, delete]
+    verbs: [list, create, update, delete]
   - apiGroup: ""
     resource: persistentvolumeclaims
     verbs: [list, create, delete]

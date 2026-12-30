@@ -8,6 +8,9 @@ import (
 	"github.com/virtfoundry/core/internal/auth"
 	"github.com/virtfoundry/core/internal/platform"
 	"github.com/virtfoundry/core/internal/platform/store"
+	"github.com/virtfoundry/core/internal/platform/store/mapping"
+	"github.com/virtfoundry/core/internal/service/shared"
+	"k8s.io/apimachinery/pkg/util/validation"
 )
 
 type CreateUserInput struct {
@@ -16,18 +19,21 @@ type CreateUserInput struct {
 	Email    string
 	RoleID   string
 	RoleName string
+	Tags     []string
 }
 
 type CreateRoleInput struct {
 	Name        string
 	Description string
 	Permissions []string
+	Tags        []string
 }
 
 type CreateAPIKeyInput struct {
 	Name          string
 	ExpiresInDays int
 	Scopes        []string
+	Tags          []string
 }
 
 type CreateAPIKeyResult struct {
@@ -57,9 +63,11 @@ func (s *Service) CreateUser(tenantID string, in CreateUserInput, actor *auth.Ac
 	u := &platform.User{
 		ID: store.NewID(), Username: username, PasswordHash: hash,
 		Role: role, RoleID: roleID, TenantID: tenantID,
-		Email: in.Email, State: "active", CreatedAt: store.Now(),
+		Email: in.Email, State: "active", Tags: shared.NormalizeTags(in.Tags), CreatedAt: store.Now(),
 	}
-	s.store.SaveUser(u)
+	if err := s.store.SaveUser(u); err != nil {
+		return nil, err
+	}
 	return u, nil
 }
 
@@ -70,7 +78,7 @@ func (s *Service) ListUsers(tenantID string) []*platform.User {
 	return s.store.ListUsersByTenant(tenantID)
 }
 
-func (s *Service) UpdateUser(tenantID, userID, email, roleID, state string, actor *auth.Actor) (*platform.User, error) {
+func (s *Service) UpdateUser(tenantID, userID, email, roleID, state string, tags *[]string, actor *auth.Actor) (*platform.User, error) {
 	u, ok := s.store.GetUser(userID)
 	if !ok || u.TenantID != tenantID {
 		return nil, fmt.Errorf("user not found")
@@ -84,15 +92,20 @@ func (s *Service) UpdateUser(tenantID, userID, email, roleID, state string, acto
 	if state != "" {
 		u.State = state
 	}
+	if tags != nil {
+		u.Tags = shared.NormalizeTags(*tags)
+	}
 	if roleID != "" {
 		role, err := s.roleForTenant(tenantID, roleID, actor)
 		if err != nil {
 			return nil, err
 		}
 		u.RoleID = role.ID
-		u.Role = legacyRoleFromSystemName(role.Name)
+		u.Role = legacyRole(role)
 	}
-	s.store.SaveUser(u)
+	if err := s.store.SaveUser(u); err != nil {
+		return nil, err
+	}
 	return u, nil
 }
 
@@ -104,14 +117,19 @@ func (s *Service) DeleteUser(tenantID, userID string) error {
 	if u.Role == platform.RoleRoot {
 		return fmt.Errorf("cannot delete root user")
 	}
-	s.store.DeleteUser(userID)
-	return nil
+	return s.store.DeleteUser(userID)
 }
 
 func (s *Service) CreateRole(tenantID string, in CreateRoleInput, actor *auth.Actor) (*platform.RoleRecord, error) {
 	name := strings.TrimSpace(in.Name)
 	if name == "" {
 		return nil, fmt.Errorf("role name required")
+	}
+	if len(validation.IsDNS1123Label(name)) > 0 {
+		return nil, fmt.Errorf("invalid role name: use only lowercase letters, digits and '-', up to 63 characters")
+	}
+	if mapping.IsReservedRoleName(name) {
+		return nil, fmt.Errorf("invalid role name: %q is reserved", name)
 	}
 	if _, ok := s.store.GetRoleByName(tenantID, name); ok {
 		return nil, fmt.Errorf("role name already exists")
@@ -121,10 +139,14 @@ func (s *Service) CreateRole(tenantID string, in CreateRoleInput, actor *auth.Ac
 	}
 	r := &platform.RoleRecord{
 		ID: store.NewID(), TenantID: tenantID, Name: name,
-		Description: in.Description, CreatedAt: store.Now(),
+		Description: in.Description, Permissions: in.Permissions, Tags: shared.NormalizeTags(in.Tags), CreatedAt: store.Now(),
 	}
-	s.store.SaveRole(r)
-	s.store.SetRolePermissions(r.ID, in.Permissions)
+	if err := s.store.SaveRole(r); err != nil {
+		return nil, err
+	}
+	if err := s.store.SetRolePermissions(r.ID, in.Permissions); err != nil {
+		return nil, err
+	}
 	r.Permissions = in.Permissions
 	return r, nil
 }
@@ -133,7 +155,7 @@ func (s *Service) ListRoles(tenantID string) []*platform.RoleRecord {
 	return s.store.ListRoles(tenantID)
 }
 
-func (s *Service) UpdateRole(tenantID, roleID string, desc string, perms []string, actor *auth.Actor) (*platform.RoleRecord, error) {
+func (s *Service) UpdateRole(tenantID, roleID string, desc string, perms []string, tags *[]string, actor *auth.Actor) (*platform.RoleRecord, error) {
 	r, ok := s.store.GetRole(roleID)
 	if !ok || (r.IsSystem && !isRoot(actor)) || (!r.IsSystem && r.TenantID != tenantID) {
 		return nil, fmt.Errorf("role not found")
@@ -146,9 +168,16 @@ func (s *Service) UpdateRole(tenantID, roleID string, desc string, perms []strin
 	if desc != "" {
 		r.Description = desc
 	}
-	s.store.SaveRole(r)
+	if tags != nil {
+		r.Tags = shared.NormalizeTags(*tags)
+	}
+	if err := s.store.SaveRole(r); err != nil {
+		return nil, err
+	}
 	if perms != nil {
-		s.store.SetRolePermissions(roleID, perms)
+		if err := s.store.SetRolePermissions(roleID, perms); err != nil {
+			return nil, err
+		}
 		r.Permissions = perms
 	} else {
 		r.Permissions, _ = s.store.GetRolePermissions(roleID)
@@ -161,8 +190,7 @@ func (s *Service) DeleteRole(tenantID, roleID string) error {
 	if !ok || r.IsSystem || r.TenantID != tenantID {
 		return fmt.Errorf("role not found")
 	}
-	s.store.DeleteRole(roleID)
-	return nil
+	return s.store.DeleteRole(roleID)
 }
 
 func (s *Service) CreateAPIKey(userID, tenantID string, in CreateAPIKeyInput, actor *auth.Actor) (*CreateAPIKeyResult, error) {
@@ -191,12 +219,14 @@ func (s *Service) CreateAPIKey(userID, tenantID string, in CreateAPIKeyInput, ac
 	k := &platform.APIKey{
 		ID: store.NewID(), UserID: userID, TenantID: u.TenantID,
 		Name: strings.TrimSpace(in.Name), Prefix: prefix, SecretHash: hash,
-		Scopes: scopes, ExpiresAt: expires, CreatedAt: store.Now(),
+		Scopes: scopes, ExpiresAt: expires, Tags: shared.NormalizeTags(in.Tags), CreatedAt: store.Now(),
 	}
 	if k.Name == "" {
 		k.Name = "default"
 	}
-	s.store.SaveAPIKey(k)
+	if err := s.store.SaveAPIKey(k); err != nil {
+		return nil, err
+	}
 	return &CreateAPIKeyResult{Key: k, Secret: full}, nil
 }
 
@@ -218,8 +248,29 @@ func (s *Service) RevokeAPIKey(userID, keyID, tenantID string, admin, root bool)
 	if admin && !root && tenantID != "" && k.TenantID != tenantID {
 		return fmt.Errorf("forbidden")
 	}
-	s.store.DeleteAPIKey(keyID)
-	return nil
+	return s.store.DeleteAPIKey(keyID)
+}
+
+// UpdateAPIKeyTags replaces the key tag list. A nil slice leaves tags
+// untouched; an empty slice clears them.
+func (s *Service) UpdateAPIKeyTags(userID, keyID, tenantID string, tags *[]string, admin, root bool) (*platform.APIKey, error) {
+	k, ok := s.store.GetAPIKey(keyID)
+	if !ok {
+		return nil, fmt.Errorf("api key not found")
+	}
+	if !admin && k.UserID != userID {
+		return nil, fmt.Errorf("forbidden")
+	}
+	if admin && !root && tenantID != "" && k.TenantID != tenantID {
+		return nil, fmt.Errorf("forbidden")
+	}
+	if tags != nil {
+		k.Tags = shared.NormalizeTags(*tags)
+	}
+	if err := s.store.SaveAPIKey(k); err != nil {
+		return nil, err
+	}
+	return k, nil
 }
 
 func (s *Service) AuthenticateAPIKey(token string) (*auth.Actor, error) {
@@ -266,22 +317,23 @@ func (s *Service) resolveRoleForTenant(tenantID, roleID, roleName string, actor 
 		if err != nil {
 			return "", "", err
 		}
-		return r.ID, legacyRoleFromSystemName(r.Name), nil
+		return r.ID, legacyRole(r), nil
 	}
 	name := strings.TrimSpace(roleName)
 	if name == "" {
 		name = platform.SystemRoleTenantOperator
 	}
-	if r, ok := s.store.GetRoleByName("", name); ok {
-		if isPlatformRootRole(r) && !isRoot(actor) {
-			return "", "", fmt.Errorf("forbidden")
-		}
-		return r.ID, legacyRoleFromSystemName(r.Name), nil
+	r, ok := s.store.GetRoleByName("", name)
+	if !ok || !r.IsSystem {
+		r, ok = s.store.GetRoleByName(tenantID, name)
 	}
-	if r, ok := s.store.GetRoleByName(tenantID, name); ok {
-		return r.ID, platform.RoleUser, nil
+	if !ok {
+		return "", "", fmt.Errorf("role not found")
 	}
-	return "", "", fmt.Errorf("role not found")
+	if err := s.checkAssignable(r, actor); err != nil {
+		return "", "", err
+	}
+	return r.ID, legacyRole(r), nil
 }
 
 func (s *Service) roleForTenant(tenantID, roleID string, actor *auth.Actor) (*platform.RoleRecord, error) {
@@ -289,16 +341,27 @@ func (s *Service) roleForTenant(tenantID, roleID string, actor *auth.Actor) (*pl
 	if !ok {
 		return nil, fmt.Errorf("role not found")
 	}
-	if r.IsSystem {
-		if isPlatformRootRole(r) && !isRoot(actor) {
-			return nil, fmt.Errorf("forbidden")
-		}
-		return r, nil
-	}
-	if r.TenantID != tenantID {
+	if !r.IsSystem && r.TenantID != tenantID {
 		return nil, fmt.Errorf("role not found")
 	}
+	if err := s.checkAssignable(r, actor); err != nil {
+		return nil, err
+	}
 	return r, nil
+}
+
+// checkAssignable stops actors from handing out, or taking, a role that grants
+// more than they hold. A custom role may carry users:write and little else.
+func (s *Service) checkAssignable(r *platform.RoleRecord, actor *auth.Actor) error {
+	if actor == nil || (isPlatformRootRole(r) && !isRoot(actor)) {
+		return fmt.Errorf("forbidden")
+	}
+	for _, perm := range NewPermissionResolver(s.store).ForRole(r.ID) {
+		if !auth.HasPermission(actor.Permissions, perm) {
+			return fmt.Errorf("forbidden")
+		}
+	}
+	return nil
 }
 
 func isRoot(actor *auth.Actor) bool {
@@ -326,8 +389,11 @@ func validateTenantRolePermissions(perms []string, actor *auth.Actor) error {
 	return nil
 }
 
-func legacyRoleFromSystemName(name string) platform.Role {
-	switch name {
+func legacyRole(r *platform.RoleRecord) platform.Role {
+	if !r.IsSystem {
+		return platform.RoleUser
+	}
+	switch r.Name {
 	case platform.SystemRoleRoot:
 		return platform.RoleRoot
 	case platform.SystemRoleTenantAdmin:

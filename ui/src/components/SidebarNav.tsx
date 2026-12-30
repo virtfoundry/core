@@ -14,6 +14,9 @@ import {
   KeyRound as KeyRoundIcon,
   Key as KeyIcon,
   Layers as LayersIcon,
+  Split as SplitIcon,
+  Map as MapIcon,
+  Cpu as CpuIcon,
   Tag as TagIcon,
 } from 'lucide-react';
 import clsx from 'clsx';
@@ -74,8 +77,10 @@ export const menuItems: MenuItem[] = [
     icon: NetworkIcon,
     labelKey: 'nav.network',
     items: [
+      { path: '/load-balancers', icon: SplitIcon, labelKey: 'nav.loadBalancers' },
       { path: '/networks/public', icon: GlobeIcon, labelKey: 'nav.publicNetwork' },
       { path: '/networks', icon: NetworkIcon, labelKey: 'nav.networks' },
+      { path: '/networks/map', icon: MapIcon, labelKey: 'nav.networkMap' },
       { path: '/vpcs', icon: BoxesIcon, labelKey: 'nav.vpcs' },
       { path: '/security-groups', icon: ShieldIcon, labelKey: 'nav.securityGroups' },
     ],
@@ -87,6 +92,7 @@ export const menuItems: MenuItem[] = [
     labelKey: 'nav.platform',
     items: [
       { path: '/iam', icon: KeyIcon, labelKey: 'nav.iam' },
+      { path: '/nodes', icon: CpuIcon, labelKey: 'nav.nodes', rootOnly: true },
       { path: '/offerings', icon: TagIcon, labelKey: 'nav.offerings', rootOnly: true },
       { path: '/tenants', icon: BoxIcon, labelKey: 'nav.tenants', rootOnly: true },
     ],

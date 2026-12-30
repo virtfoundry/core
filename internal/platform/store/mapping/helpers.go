@@ -86,7 +86,8 @@ func localRef(name string) map[string]interface{} {
 
 // MergeUnstructuredSpec copies spec keys from src onto dst without deleting
 // keys that exist only on dst. Stop/start must set powerState without wiping
-// offeringRef/nics written at deploy.
+// offeringRef/nics written at deploy. A reference whose source no longer exists
+// ({name: ""}) never replaces the stored one.
 func MergeUnstructuredSpec(dst, src *unstructured.Unstructured) {
 	if dst == nil || src == nil {
 		return
@@ -100,6 +101,14 @@ func MergeUnstructuredSpec(dst, src *unstructured.Unstructured) {
 		dstSpec = map[string]interface{}{}
 	}
 	for k, v := range srcSpec {
+		if ref, ok := v.(map[string]interface{}); ok && len(ref) == 1 && ref["name"] == "" && dstSpec[k] != nil {
+			continue
+		}
+		// The networks of an Instance are fixed at deploy. Rewriting them from
+		// what was read would drop the ones whose Network CR is gone.
+		if k == "nics" && dstSpec[k] != nil {
+			continue
+		}
 		dstSpec[k] = v
 	}
 	_ = unstructured.SetNestedMap(dst.Object, dstSpec, "spec")

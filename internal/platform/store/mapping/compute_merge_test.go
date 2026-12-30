@@ -267,3 +267,27 @@ func TestSSHKeyFromUnstructured_DerivesFingerprint(t *testing.T) {
 		t.Fatalf("an unparsable key must leave the fingerprint empty, got %q", fp)
 	}
 }
+
+// Saving a snapshot after its disk or VM is gone (tags edit) resolves the
+// source to an empty name; the stored reference must survive.
+func TestMergeUnstructuredSpec_KeepsRefWhenSourceIsGone(t *testing.T) {
+	disk := DiskSnapshotToUnstructured(&platform.Snapshot{Name: "s"}, "disk-1")
+	MergeUnstructuredSpec(disk, DiskSnapshotToUnstructured(&platform.Snapshot{Name: "s", Tags: []string{"db"}}, ""))
+	if ref, _, _ := unstructured.NestedString(disk.Object, "spec", "diskRef", "name"); ref != "disk-1" {
+		t.Fatalf("diskRef.name = %q, want disk-1", ref)
+	}
+	if tags, _, _ := unstructured.NestedStringSlice(disk.Object, "spec", "tags"); len(tags) != 1 {
+		t.Fatalf("tags not merged: %v", tags)
+	}
+
+	vm := InstanceSnapshotToUnstructured(&platform.VMSnapshot{Name: "s"}, "vm-1")
+	MergeUnstructuredSpec(vm, InstanceSnapshotToUnstructured(&platform.VMSnapshot{Name: "s"}, ""))
+	if ref, _, _ := unstructured.NestedString(vm.Object, "spec", "instanceRef", "name"); ref != "vm-1" {
+		t.Fatalf("instanceRef.name = %q, want vm-1", ref)
+	}
+
+	MergeUnstructuredSpec(vm, InstanceSnapshotToUnstructured(&platform.VMSnapshot{Name: "s"}, "vm-2"))
+	if ref, _, _ := unstructured.NestedString(vm.Object, "spec", "instanceRef", "name"); ref != "vm-2" {
+		t.Fatalf("instanceRef.name = %q, want vm-2", ref)
+	}
+}

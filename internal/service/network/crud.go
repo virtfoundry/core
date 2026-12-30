@@ -4,22 +4,26 @@ import (
 	"context"
 	"fmt"
 
+	iaerrors "github.com/virtfoundry/core/internal/pkg/errors"
 	"github.com/virtfoundry/core/internal/platform"
 	"github.com/virtfoundry/core/internal/platform/branding"
-	iaerrors "github.com/virtfoundry/core/internal/pkg/errors"
 	"github.com/virtfoundry/core/internal/service/shared"
 )
 
-func (s *Service) UpdateVPC(ctx context.Context, tenantID, vpcID, name string) (*platform.VPC, error) {
+func (s *Service) UpdateVPC(ctx context.Context, tenantID, vpcID, name string, tags *[]string) (*platform.VPC, error) {
 	vpc, ok := s.findVPC(tenantID, vpcID)
 	if !ok {
 		return nil, errVPCNotFound
 	}
-	if name == "" {
-		return nil, fmt.Errorf("name is required")
+	if name != "" {
+		vpc.Name = name
 	}
-	vpc.Name = name
-	s.store.SaveVPC(vpc)
+	if tags != nil {
+		vpc.Tags = shared.NormalizeTags(*tags)
+	}
+	if err := s.store.SaveVPC(vpc); err != nil {
+		return nil, err
+	}
 	return vpc, nil
 }
 
@@ -33,8 +37,12 @@ func (s *Service) DeleteVPC(ctx context.Context, tenantID, vpcID string) error {
 	}
 	nets := s.ListNetworksByVPC(tenantID, vpcID)
 	for _, net := range nets {
-		if s.isNetworkInUse(tenantID, net.ID) {
-			return fmt.Errorf("cannot delete vpc: network %s is in use by a virtual machine", net.Name)
+		used, err := s.store.NetworkInUse(tenantID, net.ID)
+		if err != nil {
+			return err
+		}
+		if used {
+			return iaerrors.NewConflictError(fmt.Sprintf("cannot delete vpc: network %s is in use by a virtual machine", net.Name))
 		}
 	}
 	for _, net := range nets {
@@ -42,20 +50,23 @@ func (s *Service) DeleteVPC(ctx context.Context, tenantID, vpcID string) error {
 			return err
 		}
 	}
-	s.store.DeleteVPC(vpc.ID)
-	return nil
+	return s.store.DeleteVPC(vpc.ID)
 }
 
-func (s *Service) UpdateNetwork(ctx context.Context, tenantID, networkID, name string) (*platform.Network, error) {
+func (s *Service) UpdateNetwork(ctx context.Context, tenantID, networkID, name string, tags *[]string) (*platform.Network, error) {
 	net, ok := s.store.GetNetwork(networkID)
 	if !ok || net.TenantID != tenantID {
 		return nil, fmt.Errorf("network not found")
 	}
-	if name == "" {
-		return nil, fmt.Errorf("name is required")
+	if name != "" {
+		net.Name = name
 	}
-	net.Name = name
-	s.store.SaveNetwork(net)
+	if tags != nil {
+		net.Tags = shared.NormalizeTags(*tags)
+	}
+	if err := s.store.SaveNetwork(net); err != nil {
+		return nil, err
+	}
 	return net, nil
 }
 
@@ -67,14 +78,17 @@ func (s *Service) DeleteNetwork(ctx context.Context, tenantID, networkID string)
 	if err := s.refuseProtectedDefaultNetwork(tenantID, net); err != nil {
 		return err
 	}
-	if s.isNetworkInUse(tenantID, networkID) {
-		return fmt.Errorf("network is in use by a virtual machine")
+	used, err := s.store.NetworkInUse(tenantID, net.ID)
+	if err != nil {
+		return err
+	}
+	if used {
+		return iaerrors.NewConflictError("network is in use by a virtual machine")
 	}
 	if err := s.deleteNetworkResources(ctx, net); err != nil {
 		return err
 	}
-	s.store.DeleteNetwork(networkID)
-	return nil
+	return s.store.DeleteNetwork(networkID)
 }
 
 func (s *Service) refuseProtectedDefaultNetwork(tenantID string, net *platform.Network) error {
@@ -88,7 +102,7 @@ func (s *Service) refuseProtectedDefaultNetwork(tenantID string, net *platform.N
 	return iaerrors.NewBadRequestError("cannot delete the default subnet of the default VPC")
 }
 
-func (s *Service) UpdateSecurityGroup(ctx context.Context, tenantID, sgID, name, desc string, rules []platform.SecurityGroupRule) (*platform.SecurityGroup, error) {
+func (s *Service) UpdateSecurityGroup(ctx context.Context, tenantID, sgID, name string, desc *string, rules []platform.SecurityGroupRule, tags *[]string) (*platform.SecurityGroup, error) {
 	sg, ok := s.store.GetSG(sgID)
 	if !ok || sg.TenantID != tenantID {
 		return nil, fmt.Errorf("security group not found")
@@ -96,9 +110,14 @@ func (s *Service) UpdateSecurityGroup(ctx context.Context, tenantID, sgID, name,
 	if name != "" {
 		sg.Name = name
 	}
-	sg.Description = desc
+	if desc != nil {
+		sg.Description = *desc
+	}
 	if rules != nil {
 		sg.Rules = rules
+	}
+	if tags != nil {
+		sg.Tags = shared.NormalizeTags(*tags)
 	}
 	ns, err := shared.TenantNamespace(s.store, tenantID)
 	if err != nil {
@@ -107,7 +126,9 @@ func (s *Service) UpdateSecurityGroup(ctx context.Context, tenantID, sgID, name,
 	if err := s.k8s.ApplySecurityGroup(ctx, ns, sg); err != nil {
 		return nil, err
 	}
-	s.store.SaveSG(sg)
+	if err := s.store.SaveSG(sg); err != nil {
+		return nil, err
+	}
 	return sg, nil
 }
 
@@ -123,8 +144,7 @@ func (s *Service) DeleteSecurityGroup(ctx context.Context, tenantID, sgID string
 	if err := s.k8s.DeleteSecurityGroup(ctx, ns, sg.ID); err != nil {
 		return err
 	}
-	s.store.DeleteSG(sgID)
-	return nil
+	return s.store.DeleteSG(sgID)
 }
 
 func (s *Service) deleteNetworkResources(ctx context.Context, net *platform.Network) error {
@@ -133,17 +153,5 @@ func (s *Service) deleteNetworkResources(ctx context.Context, net *platform.Netw
 			return err
 		}
 	}
-	s.store.DeleteNetwork(net.ID)
-	return nil
-}
-
-func (s *Service) isNetworkInUse(tenantID, networkID string) bool {
-	for _, vm := range s.store.ListVMs(tenantID) {
-		for _, nic := range vm.NICs {
-			if nic.NetworkID == networkID {
-				return true
-			}
-		}
-	}
-	return false
+	return s.store.DeleteNetwork(net.ID)
 }

@@ -182,25 +182,25 @@ func main() {
 	// authorization: vms:console alone is enough, vms:write is not required.
 	consoleAPI := v1.NewRoute().Subrouter()
 	consoleAPI.Use(middleware.Authenticate(authSvc, repo, identitySvc))
-	consoleAPI.Use(middleware.AuditRootImpersonation(repo))
+	consoleAPI.Use(middleware.AuditRootImpersonation())
 	consoleAPI.Use(middleware.RequirePermission(auth.PermVMsConsole))
 	consoleAPI.HandleFunc("/vms/{name}/console-ticket", consoleHandler.IssueConsoleTicket).Methods("POST")
 
 	vksKubeconfigAPI := v1.NewRoute().Subrouter()
 	vksKubeconfigAPI.Use(middleware.Authenticate(authSvc, repo, identitySvc))
-	vksKubeconfigAPI.Use(middleware.AuditRootImpersonation(repo))
+	vksKubeconfigAPI.Use(middleware.AuditRootImpersonation())
 	vksKubeconfigAPI.Use(middleware.RequirePermission(auth.PermVKSKubeconfig))
 	vksKubeconfigAPI.HandleFunc("/vks/clusters/{name}/kubeconfig", vksHandler.GetKubeconfig).Methods("GET")
 
 	eventsAPI := v1.NewRoute().Subrouter()
 	eventsAPI.Use(middleware.Authenticate(authSvc, repo, identitySvc))
-	eventsAPI.Use(middleware.AuditRootImpersonation(repo))
+	eventsAPI.Use(middleware.AuditRootImpersonation())
 	eventsAPI.HandleFunc("/events-ticket", eventsHandler.IssueEventsTicket).Methods("POST")
 
 	protected := v1.NewRoute().Subrouter()
 	protected.Use(middleware.Authenticate(authSvc, repo, identitySvc))
 	protected.Use(middleware.AutoPermission)
-	protected.Use(middleware.AuditRootImpersonation(repo))
+	protected.Use(middleware.AuditRootImpersonation())
 	protected.HandleFunc("/auth/me", platformHandler.Me).Methods("GET")
 	protected.HandleFunc("/dashboard/summary", platformHandler.DashboardSummary).Methods("GET")
 	protected.HandleFunc("/search", platformHandler.Search).Methods("GET")
@@ -216,6 +216,7 @@ func main() {
 	protected.HandleFunc("/api-keys", iamHandler.ListAPIKeys).Methods("GET")
 	protected.HandleFunc("/api-keys", iamHandler.CreateAPIKey).Methods("POST")
 	protected.HandleFunc("/api-keys/{id}", iamHandler.DeleteAPIKey).Methods("DELETE")
+	protected.HandleFunc("/api-keys/{id}", iamHandler.UpdateAPIKey).Methods("PATCH")
 	protected.HandleFunc("/vpcs", platformHandler.ListVPCs).Methods("GET")
 	protected.HandleFunc("/vpcs/cidr-plan", platformHandler.VPCCIDRPlan).Methods("GET")
 	protected.HandleFunc("/vpcs", platformHandler.CreateVPC).Methods("POST")
@@ -232,11 +233,14 @@ func main() {
 	protected.HandleFunc("/networks/{id}", platformHandler.DeleteNetwork).Methods("DELETE")
 	protected.HandleFunc("/volumes", platformHandler.ListVolumes).Methods("GET")
 	protected.HandleFunc("/volumes", platformHandler.CreateVolume).Methods("POST")
+	protected.HandleFunc("/volumes/{id}", platformHandler.UpdateVolume).Methods("PATCH")
 	protected.HandleFunc("/volumes/{id}", platformHandler.DeleteVolume).Methods("DELETE")
 	protected.HandleFunc("/snapshots", platformHandler.ListSnapshots).Methods("GET")
 	protected.HandleFunc("/snapshots", platformHandler.CreateSnapshot).Methods("POST")
+	protected.HandleFunc("/snapshots/{id}", platformHandler.UpdateSnapshot).Methods("PATCH")
 	protected.HandleFunc("/vm-snapshots", platformHandler.ListVMSnapshots).Methods("GET")
 	protected.HandleFunc("/vm-snapshots", platformHandler.CreateVMSnapshot).Methods("POST")
+	protected.HandleFunc("/vm-snapshots/{id}", platformHandler.UpdateVMSnapshot).Methods("PATCH")
 	protected.HandleFunc("/vm-snapshots/delete", platformHandler.DeleteVMSnapshot).Methods("POST")
 	protected.HandleFunc("/vm-snapshots/restore", platformHandler.RestoreVMSnapshot).Methods("POST")
 	protected.HandleFunc("/service-offerings", platformHandler.ListServiceOfferings).Methods("GET")
@@ -260,18 +264,21 @@ func main() {
 	protected.HandleFunc("/ssh-keys", platformHandler.ListSSHKeys).Methods("GET")
 	protected.HandleFunc("/ssh-keys", platformHandler.CreateSSHKey).Methods("POST")
 	protected.HandleFunc("/ssh-keys/register", platformHandler.RegisterSSHKey).Methods("POST")
+	protected.HandleFunc("/ssh-keys/{id}", platformHandler.UpdateSSHKey).Methods("PATCH")
 	protected.HandleFunc("/ssh-keys/{id}", platformHandler.DeleteSSHKey).Methods("DELETE")
 	protected.HandleFunc("/vks/clusters", vksHandler.ListClusters).Methods("GET")
 	protected.HandleFunc("/vks/clusters", vksHandler.CreateCluster).Methods("POST")
 	protected.HandleFunc("/vks/clusters/{name}", vksHandler.GetCluster).Methods("GET")
 	protected.HandleFunc("/vks/clusters/{name}/summary", vksHandler.GetClusterSummary).Methods("GET")
 	protected.HandleFunc("/vks/clusters/{name}", vksHandler.DeleteCluster).Methods("DELETE")
+	protected.HandleFunc("/vks/clusters/{name}", vksHandler.UpdateCluster).Methods("PATCH")
 	protected.HandleFunc("/vms/{name}/ssh", platformHandler.GetVMSSH).Methods("GET")
 	protected.HandleFunc("/vms/{name}/ssh", platformHandler.ExposeVMSSH).Methods("POST")
 	protected.HandleFunc("/target-groups", platformHandler.ListTargetGroups).Methods("GET")
 	protected.HandleFunc("/target-groups", platformHandler.CreateTargetGroup).Methods("POST")
 	protected.HandleFunc("/target-groups/{id}", platformHandler.DeleteTargetGroup).Methods("DELETE")
 	protected.HandleFunc("/target-groups/{id}/targets", platformHandler.RegisterLBTarget).Methods("POST")
+	protected.HandleFunc("/target-groups/{id}/targets/{target_id}", platformHandler.DeregisterLBTarget).Methods("DELETE")
 	protected.HandleFunc("/load-balancers", platformHandler.ListLoadBalancers).Methods("GET")
 	protected.HandleFunc("/load-balancers", platformHandler.CreateLoadBalancer).Methods("POST")
 	protected.HandleFunc("/load-balancers/{id}", platformHandler.DeleteLoadBalancer).Methods("DELETE")
@@ -280,6 +287,7 @@ func main() {
 
 	rootOnly := protected.NewRoute().Subrouter()
 	rootOnly.Use(middleware.RequireRoot)
+	rootOnly.HandleFunc("/nodes", platformHandler.ListNodes).Methods("GET")
 	rootOnly.HandleFunc("/tenants", platformHandler.ListTenants).Methods("GET")
 	rootOnly.HandleFunc("/tenants", platformHandler.CreateTenant).Methods("POST")
 	rootOnly.HandleFunc("/tenants/{id}", platformHandler.DeleteTenant).Methods("DELETE")
@@ -328,9 +336,9 @@ func main() {
 	}
 
 	// gRPC spike (#135): cmux dual-stack on the same :8080 as REST.
-	// Set VIRTFOUNDRY_GRPC=0 to disable and keep HTTP-only (fail-soft).
+	// Opt-in: set VIRTFOUNDRY_GRPC=1 to enable; default is HTTP-only.
 	// Timeouts from #161 apply to HTTP-only, cmux HTTP, and fallback paths.
-	grpcEnabled := os.Getenv("VIRTFOUNDRY_GRPC") != "0"
+	grpcEnabled := os.Getenv("VIRTFOUNDRY_GRPC") == "1"
 	srv := &http.Server{
 		Addr:              addr,
 		Handler:           router,

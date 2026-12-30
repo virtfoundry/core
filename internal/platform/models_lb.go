@@ -10,6 +10,8 @@ type TargetGroup struct {
 	Port      int       `json:"port"`
 	State     string    `json:"state"`
 	CreatedAt time.Time `json:"created_at"`
+	// Targets is filled by ListTargetGroups only.
+	Targets []*LBTarget `json:"targets,omitempty"`
 }
 
 type LoadBalancer struct {
@@ -22,6 +24,8 @@ type LoadBalancer struct {
 	VIP         string    `json:"vip,omitempty"`
 	State       string    `json:"state"`
 	CreatedAt   time.Time `json:"created_at"`
+	// Listeners is filled by ListLoadBalancers only.
+	Listeners []*LBListener `json:"listeners,omitempty"`
 }
 
 type LBListener struct {

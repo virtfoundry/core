@@ -1,5 +1,4 @@
 import clsx from 'clsx';
-import { useTheme } from '../lib/theme';
 
 import logoLight from '../assets/logo-virtfoundry-light.png';
 import logoDark from '../assets/logo-virtfoundry-dark.png';
@@ -34,7 +33,7 @@ type VirtFoundryLogoProps = {
 function LogoStack({
   lightSrc,
   darkSrc,
-  isDark,
+  variant,
   alt,
   className,
   imgClass,
@@ -44,7 +43,7 @@ function LogoStack({
 }: {
   lightSrc: string;
   darkSrc: string;
-  isDark: boolean;
+  variant?: 'light' | 'dark';
   alt: string;
   className?: string;
   imgClass: string;
@@ -52,6 +51,9 @@ function LogoStack({
   containerStyle?: React.CSSProperties;
   layout?: 'inline' | 'block';
 }) {
+  // CSS follows the class on <html>, so the logo also matches when the theme is "system".
+  const lightClass = variant ? variant === 'dark' && 'hidden' : 'dark:hidden';
+  const darkClass = variant ? variant === 'light' && 'hidden' : 'hidden dark:block';
   return (
     <span
       className={clsx(
@@ -62,18 +64,16 @@ function LogoStack({
     >
       <img
         src={lightSrc}
-        alt={isDark ? '' : alt}
-        aria-hidden={isDark}
-        className={clsx(imgClass, isDark && 'hidden')}
+        alt={alt}
+        className={clsx(imgClass, lightClass)}
         style={imgStyle}
         decoding="sync"
         draggable={false}
       />
       <img
         src={darkSrc}
-        alt={isDark ? alt : ''}
-        aria-hidden={!isDark}
-        className={clsx(imgClass, !isDark && 'hidden')}
+        alt={alt}
+        className={clsx(imgClass, darkClass)}
         style={imgStyle}
         decoding="sync"
         draggable={false}
@@ -89,9 +89,6 @@ export function VirtFoundryLogo({
   iconOnly = false,
   fullWidth = false,
 }: VirtFoundryLogoProps) {
-  const { theme } = useTheme();
-  const isDark = variant ? variant === 'dark' : theme === 'dark';
-
   const effectiveFullWidth = fullWidth && !iconOnly;
 
   const imgClass = clsx(
@@ -114,7 +111,7 @@ export function VirtFoundryLogo({
       <LogoStack
         lightSrc={logoLight}
         darkSrc={logoDark}
-        isDark={isDark}
+        variant={variant}
         alt="VirtFoundry"
         className={clsx('overflow-hidden', className)}
         containerStyle={{ width: height, height, minWidth: height, minHeight: height }}
@@ -128,7 +125,7 @@ export function VirtFoundryLogo({
     <LogoStack
       lightSrc={logoLight}
       darkSrc={logoDark}
-      isDark={isDark}
+      variant={variant}
       alt="VirtFoundry Cloud Orchestrator"
       layout={effectiveFullWidth ? 'block' : 'inline'}
       className={className}

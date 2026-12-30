@@ -1,6 +1,8 @@
 package store
 
 import (
+	"errors"
+	"log"
 	"os"
 	"strings"
 
@@ -25,8 +27,10 @@ func Open(cfg config.Config) (Repository, error) {
 		if err != nil {
 			return nil, err
 		}
-		_ = SeedCatalog(repo, defaultPassword)
-		_ = repo.SeedIAM()
+		// Seeds are written again on the next start: log, do not refuse to serve.
+		if err := errors.Join(SeedCatalog(repo, defaultPassword), repo.SeedIAM()); err != nil {
+			log.Printf("[store] seed defaults: %v", err)
+		}
 		return repo, nil
 	}
 

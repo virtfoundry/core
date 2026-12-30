@@ -53,7 +53,9 @@ func (s *Service) CreateServiceOffering(in CreateServiceOfferingInput) (*platfor
 		CPU: in.CPU, MemoryMi: in.MemoryMi, DedicatedCPU: in.DedicatedCPU, State: "Active",
 		CreatedAt: store.Now(),
 	}
-	s.store.SaveServiceOffering(o)
+	if err := s.store.SaveServiceOffering(o); err != nil {
+		return nil, err
+	}
 	return o, nil
 }
 
@@ -77,7 +79,9 @@ func (s *Service) UpdateServiceOffering(id string, in UpdateServiceOfferingInput
 	if in.DedicatedCPU != nil {
 		o.DedicatedCPU = *in.DedicatedCPU
 	}
-	s.store.SaveServiceOffering(o)
+	if err := s.store.SaveServiceOffering(o); err != nil {
+		return nil, err
+	}
 	return o, nil
 }
 
@@ -85,6 +89,5 @@ func (s *Service) DeleteServiceOffering(id string) error {
 	if _, ok := s.store.GetServiceOffering(id); !ok {
 		return fmt.Errorf("service offering not found")
 	}
-	s.store.DeleteServiceOffering(id)
-	return nil
+	return s.store.DeleteServiceOffering(id)
 }

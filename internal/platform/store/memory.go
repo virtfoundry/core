@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/virtfoundry/core/internal/platform"
+	"github.com/virtfoundry/core/internal/platform/store/mapping"
 	"github.com/google/uuid"
 )
 
@@ -18,7 +19,6 @@ type Memory struct {
 	vpcs             map[string]*platform.VPC
 	securityGroups   map[string]*platform.SecurityGroup
 	networks         map[string]*platform.Network
-	auditEvents      []*platform.AuditEvent
 	ipAddresses      map[string]*platform.IPAddress
 	volumes          map[string]*platform.Volume
 	snapshots        map[string]*platform.Snapshot
@@ -45,7 +45,6 @@ func NewMemory() *Memory {
 		vpcs:             make(map[string]*platform.VPC),
 		securityGroups:   make(map[string]*platform.SecurityGroup),
 		networks:         make(map[string]*platform.Network),
-		auditEvents:      make([]*platform.AuditEvent, 0),
 		ipAddresses:      make(map[string]*platform.IPAddress),
 		volumes:          make(map[string]*platform.Volume),
 		snapshots:        make(map[string]*platform.Snapshot),
@@ -69,11 +68,12 @@ func (m *Memory) Close() error { return nil }
 
 var _ Repository = (*Memory)(nil)
 
-func (m *Memory) SaveUser(u *platform.User) {
+func (m *Memory) SaveUser(u *platform.User) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.users[u.ID] = u
 	m.usersByName[u.Username] = u
+	return nil
 }
 
 func (m *Memory) GetUserByUsername(username string) (*platform.User, bool) {
@@ -115,10 +115,11 @@ func (m *Memory) ListUsers() []*platform.User {
 	return out
 }
 
-func (m *Memory) SaveTenant(t *platform.Tenant) {
+func (m *Memory) SaveTenant(t *platform.Tenant) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.tenants[t.ID] = t
+	return nil
 }
 
 func (m *Memory) GetTenant(id string) (*platform.Tenant, bool) {
@@ -149,13 +150,14 @@ func (m *Memory) ListTenants() []*platform.Tenant {
 	return out
 }
 
-func (m *Memory) DeleteTenant(id string) {
+func (m *Memory) DeleteTenant(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.tenants, id)
+	return nil
 }
 
-func (m *Memory) PurgeTenantData(tenantID string) {
+func (m *Memory) PurgeTenantData(tenantID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -253,12 +255,14 @@ func (m *Memory) PurgeTenantData(tenantID string) {
 			delete(m.lbTargets, id)
 		}
 	}
+	return nil
 }
 
-func (m *Memory) SaveVPC(v *platform.VPC) {
+func (m *Memory) SaveVPC(v *platform.VPC) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.vpcs[v.ID] = v
+	return nil
 }
 
 func (m *Memory) ListVPCs(tenantID string) []*platform.VPC {
@@ -280,16 +284,18 @@ func (m *Memory) GetVPC(id string) (*platform.VPC, bool) {
 	return v, ok
 }
 
-func (m *Memory) DeleteVPC(id string) {
+func (m *Memory) DeleteVPC(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.vpcs, id)
+	return nil
 }
 
-func (m *Memory) SaveSG(sg *platform.SecurityGroup) {
+func (m *Memory) SaveSG(sg *platform.SecurityGroup) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.securityGroups[sg.ID] = sg
+	return nil
 }
 
 func (m *Memory) ListSGs(tenantID string) []*platform.SecurityGroup {
@@ -311,16 +317,18 @@ func (m *Memory) GetSG(id string) (*platform.SecurityGroup, bool) {
 	return sg, ok
 }
 
-func (m *Memory) DeleteSG(id string) {
+func (m *Memory) DeleteSG(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.securityGroups, id)
+	return nil
 }
 
-func (m *Memory) SaveNetwork(n *platform.Network) {
+func (m *Memory) SaveNetwork(n *platform.Network) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.networks[n.ID] = n
+	return nil
 }
 
 func (m *Memory) ListNetworks(tenantID string) []*platform.Network {
@@ -344,27 +352,6 @@ func (m *Memory) GetSharedNetwork() (*platform.Network, bool) {
 		}
 	}
 	return nil, false
-}
-
-func (m *Memory) SaveAuditEvent(e *platform.AuditEvent) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.auditEvents = append(m.auditEvents, e)
-}
-
-func (m *Memory) ListAuditEvents(targetTenantID string, limit int) []*platform.AuditEvent {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	if limit <= 0 {
-		limit = 100
-	}
-	var out []*platform.AuditEvent
-	for i := len(m.auditEvents) - 1; i >= 0 && len(out) < limit; i-- {
-		if m.auditEvents[i].TargetTenantID == targetTenantID {
-			out = append(out, m.auditEvents[i])
-		}
-	}
-	return out
 }
 
 func (m *Memory) AllocateIPAddress(networkID string) (*platform.IPAddress, error) {
@@ -425,10 +412,11 @@ func (m *Memory) saveIPAddressQuiet(networkID, addr string) {
 	}
 }
 
-func (m *Memory) SaveVolume(v *platform.Volume) {
+func (m *Memory) SaveVolume(v *platform.Volume) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.volumes[v.ID] = v
+	return nil
 }
 
 func (m *Memory) ListVolumes(tenantID string) []*platform.Volume {
@@ -462,16 +450,18 @@ func (m *Memory) ListVolumesByVMID(tenantID, vmID string) []*platform.Volume {
 	return out
 }
 
-func (m *Memory) DeleteVolume(id string) {
+func (m *Memory) DeleteVolume(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.volumes, id)
+	return nil
 }
 
-func (m *Memory) SaveSnapshot(s *platform.Snapshot) {
+func (m *Memory) SaveSnapshot(s *platform.Snapshot) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.snapshots[s.ID] = s
+	return nil
 }
 
 func (m *Memory) ListSnapshots(tenantID string) []*platform.Snapshot {
@@ -486,10 +476,11 @@ func (m *Memory) ListSnapshots(tenantID string) []*platform.Snapshot {
 	return out
 }
 
-func (m *Memory) SaveVMSnapshot(s *platform.VMSnapshot) {
+func (m *Memory) SaveVMSnapshot(s *platform.VMSnapshot) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.vmSnapshots[s.ID] = s
+	return nil
 }
 
 func (m *Memory) ListVMSnapshots(tenantID string) []*platform.VMSnapshot {
@@ -511,10 +502,11 @@ func (m *Memory) GetVMSnapshot(id string) (*platform.VMSnapshot, bool) {
 	return s, ok
 }
 
-func (m *Memory) DeleteVMSnapshot(id string) {
+func (m *Memory) DeleteVMSnapshot(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.vmSnapshots, id)
+	return nil
 }
 
 func (m *Memory) SaveVM(vm *platform.PlatformVM) error {
@@ -554,10 +546,22 @@ func (m *Memory) ListVMs(tenantID string) []*platform.PlatformVM {
 	return out
 }
 
-func (m *Memory) DeleteVM(id string) {
+func (m *Memory) NetworkInUse(tenantID, networkID string) (bool, error) {
+	for _, vm := range m.ListVMs(tenantID) {
+		for _, nic := range vm.NICs {
+			if nic.NetworkID == networkID {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
+func (m *Memory) DeleteVM(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.vms, id)
+	return nil
 }
 
 func (m *Memory) SaveJob(j *platform.AsyncJob) {
@@ -607,10 +611,11 @@ func (m *Memory) GetNetwork(id string) (*platform.Network, bool) {
 	return n, ok
 }
 
-func (m *Memory) DeleteNetwork(id string) {
+func (m *Memory) DeleteNetwork(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.networks, id)
+	return nil
 }
 
 func (m *Memory) GetVMByExternalUUID(source, externalUUID string) (*platform.PlatformVM, bool) {
@@ -624,10 +629,11 @@ func (m *Memory) GetVMByExternalUUID(source, externalUUID string) (*platform.Pla
 	return nil, false
 }
 
-func (m *Memory) SaveServiceOffering(o *platform.ServiceOffering) {
+func (m *Memory) SaveServiceOffering(o *platform.ServiceOffering) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.serviceOfferings[o.ID] = o
+	return nil
 }
 
 func (m *Memory) GetServiceOffering(id string) (*platform.ServiceOffering, bool) {
@@ -661,16 +667,18 @@ func (m *Memory) ListServiceOfferings(activeOnly bool) []*platform.ServiceOfferi
 	return out
 }
 
-func (m *Memory) DeleteServiceOffering(id string) {
+func (m *Memory) DeleteServiceOffering(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.serviceOfferings, id)
+	return nil
 }
 
-func (m *Memory) SaveVMTemplate(t *platform.VMTemplate) {
+func (m *Memory) SaveVMTemplate(t *platform.VMTemplate) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.vmTemplates[t.ID] = t
+	return nil
 }
 
 func (m *Memory) GetVMTemplate(id string) (*platform.VMTemplate, bool) {
@@ -680,10 +688,11 @@ func (m *Memory) GetVMTemplate(id string) (*platform.VMTemplate, bool) {
 	return t, ok
 }
 
-func (m *Memory) DeleteVMTemplate(id string) {
+func (m *Memory) DeleteVMTemplate(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.vmTemplates, id)
+	return nil
 }
 
 func (m *Memory) ListVMTemplates(activeOnly bool) []*platform.VMTemplate {
@@ -715,10 +724,11 @@ func (m *Memory) ListVMTemplatesForTenant(tenantID string, activeOnly bool) []*p
 	return out
 }
 
-func (m *Memory) SaveSSHKeyPair(k *platform.SSHKeyPair) {
+func (m *Memory) SaveSSHKeyPair(k *platform.SSHKeyPair) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.sshKeyPairs[k.ID] = k
+	return nil
 }
 
 func (m *Memory) GetSSHKeyPair(id string) (*platform.SSHKeyPair, bool) {
@@ -740,16 +750,23 @@ func (m *Memory) ListSSHKeyPairs(tenantID string) []*platform.SSHKeyPair {
 	return out
 }
 
-func (m *Memory) DeleteSSHKeyPair(id string) {
+func (m *Memory) DeleteSSHKeyPair(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.sshKeyPairs, id)
+	return nil
 }
 
-func (m *Memory) SaveTargetGroup(tg *platform.TargetGroup) {
+func (m *Memory) SaveTargetGroup(tg *platform.TargetGroup) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	for _, cur := range m.targetGroups {
+		if cur.ID != tg.ID && cur.TenantID == tg.TenantID && mapping.TGCRName(cur.Name) == mapping.TGCRName(tg.Name) {
+			return errNameTaken("target group", cur.Name)
+		}
+	}
 	m.targetGroups[tg.ID] = tg
+	return nil
 }
 
 func (m *Memory) GetTargetGroup(id string) (*platform.TargetGroup, bool) {
@@ -759,28 +776,41 @@ func (m *Memory) GetTargetGroup(id string) (*platform.TargetGroup, bool) {
 	return tg, ok
 }
 
-func (m *Memory) ListTargetGroups(tenantID string) []*platform.TargetGroup {
+func (m *Memory) ListTargetGroups(tenantID string) ([]*platform.TargetGroup, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	var out []*platform.TargetGroup
 	for _, tg := range m.targetGroups {
 		if tg.TenantID == tenantID {
-			out = append(out, tg)
+			c := *tg
+			for _, t := range m.lbTargets {
+				if t.TargetGroupID == tg.ID {
+					c.Targets = append(c.Targets, t)
+				}
+			}
+			out = append(out, &c)
 		}
 	}
-	return out
+	return out, nil
 }
 
-func (m *Memory) DeleteTargetGroup(id string) {
+func (m *Memory) DeleteTargetGroup(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.targetGroups, id)
+	return nil
 }
 
-func (m *Memory) SaveLoadBalancer(lb *platform.LoadBalancer) {
+func (m *Memory) SaveLoadBalancer(lb *platform.LoadBalancer) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	for _, cur := range m.loadBalancers {
+		if cur.ID != lb.ID && cur.TenantID == lb.TenantID && mapping.LBCRName(cur.Name) == mapping.LBCRName(lb.Name) {
+			return errNameTaken("load balancer", cur.Name)
+		}
+	}
 	m.loadBalancers[lb.ID] = lb
+	return nil
 }
 
 func (m *Memory) GetLoadBalancer(id string) (*platform.LoadBalancer, bool) {
@@ -790,28 +820,41 @@ func (m *Memory) GetLoadBalancer(id string) (*platform.LoadBalancer, bool) {
 	return lb, ok
 }
 
-func (m *Memory) ListLoadBalancers(tenantID string) []*platform.LoadBalancer {
+func (m *Memory) ListLoadBalancers(tenantID string) ([]*platform.LoadBalancer, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	var out []*platform.LoadBalancer
 	for _, lb := range m.loadBalancers {
 		if lb.TenantID == tenantID {
-			out = append(out, lb)
+			c := *lb
+			for _, l := range m.lbListeners {
+				if l.LoadBalancerID == lb.ID {
+					c.Listeners = append(c.Listeners, l)
+				}
+			}
+			out = append(out, &c)
 		}
 	}
-	return out
+	return out, nil
 }
 
-func (m *Memory) DeleteLoadBalancer(id string) {
+func (m *Memory) DeleteLoadBalancer(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.loadBalancers, id)
+	return nil
 }
 
-func (m *Memory) SaveLBListener(l *platform.LBListener) {
+func (m *Memory) SaveLBListener(l *platform.LBListener) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	for _, cur := range m.lbListeners {
+		if cur.ID != l.ID && cur.LoadBalancerID == l.LoadBalancerID && samePort(cur, l) {
+			return errPortTaken(l)
+		}
+	}
 	m.lbListeners[l.ID] = l
+	return nil
 }
 
 func (m *Memory) GetLBListener(id string) (*platform.LBListener, bool) {
@@ -833,16 +876,18 @@ func (m *Memory) ListLBListeners(loadBalancerID string) []*platform.LBListener {
 	return out
 }
 
-func (m *Memory) DeleteLBListener(id string) {
+func (m *Memory) DeleteLBListener(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.lbListeners, id)
+	return nil
 }
 
-func (m *Memory) SaveLBTarget(t *platform.LBTarget) {
+func (m *Memory) SaveLBTarget(t *platform.LBTarget) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.lbTargets[t.ID] = t
+	return nil
 }
 
 func (m *Memory) GetLBTarget(id string) (*platform.LBTarget, bool) {
@@ -864,13 +909,14 @@ func (m *Memory) ListLBTargets(targetGroupID string) []*platform.LBTarget {
 	return out
 }
 
-func (m *Memory) DeleteLBTarget(id string) {
+func (m *Memory) DeleteLBTarget(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.lbTargets, id)
+	return nil
 }
 
-func (m *Memory) DeleteLBTargetsByTargetGroup(targetGroupID string) {
+func (m *Memory) DeleteLBTargetsByTargetGroup(targetGroupID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for id, t := range m.lbTargets {
@@ -878,6 +924,7 @@ func (m *Memory) DeleteLBTargetsByTargetGroup(targetGroupID string) {
 			delete(m.lbTargets, id)
 		}
 	}
+	return nil
 }
 
 func NewID() string {

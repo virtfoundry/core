@@ -643,6 +643,11 @@ export function VMDetail() {
 
       {tab === 'networking' && (
         <>
+        {vm.ip && !!vm.nics?.length && !vm.nics.some((nic) => nic.ip) && (
+          <p className="text-sm text-on-surface-variant mb-2">
+            {t('vmDetail.primaryIp')}: <span className="font-data-mono">{vm.ip}</span>
+          </p>
+        )}
         <SurfaceCard padding="none">
           <PageTable>
             <PageTableHead>

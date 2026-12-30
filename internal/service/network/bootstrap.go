@@ -53,6 +53,8 @@ func (s *Service) BootstrapSharedNetwork(ctx context.Context, cfg config.PublicN
 		State:        "active",
 		CreatedAt:    store.Now(),
 	}
-	s.store.SaveNetwork(net)
+	if err := s.store.SaveNetwork(net); err != nil {
+		return err
+	}
 	return s.store.SeedIPPool(net.ID, cfg.IPPoolStart, cfg.IPPoolEnd)
 }

@@ -13,6 +13,7 @@ const (
 	ErrCodeForbidden       ErrorCode = 403
 	ErrCodeNotFound        ErrorCode = 404
 	ErrCodeBadRequest       ErrorCode = 400
+	ErrCodeConflict         ErrorCode = 409
 	ErrCodeInternalError   ErrorCode = 500
 	ErrCodeAsyncPending    ErrorCode = 431
 	ErrCodeResourceInUse   ErrorCode = 433
@@ -35,6 +36,10 @@ func NewNotFoundError(resource, id string) *IaaSError {
 
 func NewBadRequestError(msg string) *IaaSError {
 	return &IaaSError{Code: ErrCodeBadRequest, Message: msg, HTTPStatusVal: http.StatusBadRequest}
+}
+
+func NewConflictError(msg string) *IaaSError {
+	return &IaaSError{Code: ErrCodeConflict, Message: msg, HTTPStatusVal: http.StatusConflict}
 }
 
 func NewInternalError(msg string) *IaaSError {
